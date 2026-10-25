@@ -312,7 +312,7 @@ func (s *StorageService) refreshStorageStats(st *model.Storage) {
 		return
 	}
 
-	total, free, err := getDiskSpace(st.MountPoint)
+	total, free, err := GetDiskSpace(st.MountPoint)
 	if err == nil && total > 0 {
 		st.TotalBytes = total
 		st.FreeBytes = free

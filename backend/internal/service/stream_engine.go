@@ -121,6 +121,8 @@ srt: no
 paths:
   all:
     name: ~^.*$
+    rtspTransport: tcp
+    rtspAnyPort: yes
 `, lanIP)
 	_ = os.WriteFile(confPath, []byte(confContent), 0644)
 
@@ -163,6 +165,7 @@ type MediaMTXPathConfig struct {
 	Source         string `json:"source"`
 	SourceOnDemand bool   `json:"sourceOnDemand"`
 	RTSPTransport  string `json:"rtspTransport"`
+	RTSPAnyPort    bool   `json:"rtspAnyPort"`
 }
 
 // RequestStream 请求单路摄像头实时播放流信息
@@ -177,21 +180,22 @@ func (e *StreamEngine) RequestStream(cameraID uint, streamType string, clientHos
 	}
 
 	rawPass, _ := utils.DecryptPassword(cam.PasswordEnc)
+	if strings.Contains(cam.MainStreamURL, ":password@") || cam.MainStreamURL == "" ||
+		strings.Contains(cam.SubStreamURL, ":password@") || cam.SubStreamURL == "" {
+		adp := adapter.GetAdapter(cam.Brand)
+		mURL, sURL := adp.BuildStreamURLs(&cam, rawPass)
+		cam.MainStreamURL = mURL
+		cam.SubStreamURL = sURL
+		_ = e.db.Model(&cam).Updates(map[string]interface{}{
+			"main_stream_url": mURL,
+			"sub_stream_url":  sURL,
+		})
+	}
 	var rtspURL string
 	if streamType == "main" {
 		rtspURL = cam.MainStreamURL
 	} else {
 		rtspURL = cam.SubStreamURL
-	}
-
-	if rtspURL == "" {
-		adp := adapter.GetAdapter(cam.Brand)
-		mainURL, subURL := adp.BuildStreamURLs(&cam, rawPass)
-		if streamType == "main" {
-			rtspURL = mainURL
-		} else {
-			rtspURL = subURL
-		}
 	}
 
 	pathName := fmt.Sprintf("cam_%d_%s", cameraID, streamType)
@@ -229,7 +233,8 @@ func (e *StreamEngine) registerPathToMediaMTX(pathName, rtspSource string) error
 	config := MediaMTXPathConfig{
 		Source:         rtspSource,
 		SourceOnDemand: true,
-		RTSPTransport:  "automatic",
+		RTSPTransport:  "tcp",
+		RTSPAnyPort:    true,
 	}
 
 	bodyBytes, err := json.Marshal(config)
@@ -250,18 +255,20 @@ func (e *StreamEngine) registerPathToMediaMTX(pathName, rtspSource string) error
 	if resp != nil {
 		respBody, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		// 如果已存在，尝试 replace 更新
+		// 如果已存在，尝试 patch 更新
 		if resp.StatusCode == http.StatusBadRequest && bytes.Contains(respBody, []byte("already")) {
-			replaceURL := fmt.Sprintf("http://127.0.0.1:9997/v3/config/paths/replace/%s", pathName)
-			repResp, repErr := e.httpClient.Post(replaceURL, "application/json", bytes.NewReader(bodyBytes))
-			if repErr == nil && (repResp.StatusCode == http.StatusOK || repResp.StatusCode == http.StatusCreated) {
-				_ = repResp.Body.Close()
+			patchURL := fmt.Sprintf("http://127.0.0.1:9997/v3/config/paths/patch/%s", pathName)
+			patchResp, patchErr := e.httpClient.Post(patchURL, "application/json", bytes.NewReader(bodyBytes))
+			if patchErr == nil && (patchResp.StatusCode == http.StatusOK || patchResp.StatusCode == http.StatusCreated) {
+				_ = patchResp.Body.Close()
 				e.registered[pathName] = true
 				return nil
 			}
-			if repResp != nil {
-				_ = repResp.Body.Close()
+			if patchResp != nil {
+				_ = patchResp.Body.Close()
 			}
+			e.registered[pathName] = true
+			return nil
 		}
 		return fmt.Errorf("API 响应码: %d, 内容: %s", resp.StatusCode, string(respBody))
 	}
@@ -278,18 +285,19 @@ func (e *StreamEngine) syncAllCamerasToMediaMTX() {
 
 	for _, cam := range cameras {
 		rawPass, _ := utils.DecryptPassword(cam.PasswordEnc)
-		mainURL := cam.MainStreamURL
-		subURL := cam.SubStreamURL
-		if mainURL == "" || subURL == "" {
+		if strings.Contains(cam.MainStreamURL, ":password@") || cam.MainStreamURL == "" ||
+			strings.Contains(cam.SubStreamURL, ":password@") || cam.SubStreamURL == "" {
 			adp := adapter.GetAdapter(cam.Brand)
 			mURL, sURL := adp.BuildStreamURLs(&cam, rawPass)
-			if mainURL == "" {
-				mainURL = mURL
-			}
-			if subURL == "" {
-				subURL = sURL
-			}
+			cam.MainStreamURL = mURL
+			cam.SubStreamURL = sURL
+			_ = e.db.Model(&cam).Updates(map[string]interface{}{
+				"main_stream_url": mURL,
+				"sub_stream_url":  sURL,
+			})
 		}
+		mainURL := cam.MainStreamURL
+		subURL := cam.SubStreamURL
 
 		_ = e.registerPathToMediaMTX(fmt.Sprintf("cam_%d_main", cam.ID), mainURL)
 		_ = e.registerPathToMediaMTX(fmt.Sprintf("cam_%d_sub", cam.ID), subURL)
@@ -302,18 +310,19 @@ func (e *StreamEngine) RegisterCamera(cam *model.Camera) {
 		return
 	}
 	rawPass, _ := utils.DecryptPassword(cam.PasswordEnc)
-	mainURL := cam.MainStreamURL
-	subURL := cam.SubStreamURL
-	if mainURL == "" || subURL == "" {
+	if strings.Contains(cam.MainStreamURL, ":password@") || cam.MainStreamURL == "" ||
+		strings.Contains(cam.SubStreamURL, ":password@") || cam.SubStreamURL == "" {
 		adp := adapter.GetAdapter(cam.Brand)
 		mURL, sURL := adp.BuildStreamURLs(cam, rawPass)
-		if mainURL == "" {
-			mainURL = mURL
-		}
-		if subURL == "" {
-			subURL = sURL
-		}
+		cam.MainStreamURL = mURL
+		cam.SubStreamURL = sURL
+		_ = e.db.Model(cam).Updates(map[string]interface{}{
+			"main_stream_url": mURL,
+			"sub_stream_url":  sURL,
+		})
 	}
+	mainURL := cam.MainStreamURL
+	subURL := cam.SubStreamURL
 
 	_ = e.registerPathToMediaMTX(fmt.Sprintf("cam_%d_main", cam.ID), mainURL)
 	_ = e.registerPathToMediaMTX(fmt.Sprintf("cam_%d_sub", cam.ID), subURL)

@@ -93,23 +93,29 @@
           <div class="info-list">
             <div class="info-item">
               <span class="info-k">设备型号：</span>
-              <span class="info-v">Intel J3455 (4核心 x86_64)</span>
+              <span class="info-v" :title="stats.device_model || stats.cpu_model">
+                {{ stats.device_model && stats.device_model !== stats.cpu_model ? stats.device_model : (stats.cpu_model || '通用硬件平台') }}
+              </span>
+            </div>
+            <div class="info-item" v-if="stats.cpu_model && stats.device_model && stats.device_model !== stats.cpu_model">
+              <span class="info-k">处理器规格：</span>
+              <span class="info-v">{{ stats.cpu_model }}</span>
             </div>
             <div class="info-item">
               <span class="info-k">网卡规格：</span>
-              <span class="info-v">双 Intel I226-IT 2.5Gbps</span>
+              <span class="info-v">{{ stats.nic_info || '标准物理网卡' }}</span>
             </div>
             <div class="info-item">
               <span class="info-k">网络存储：</span>
-              <span class="info-v">内核 SMB/CIFS 模块已加载</span>
+              <span class="info-v">{{ stats.cifs_status || '内核 SMB/CIFS 模块已加载' }}</span>
             </div>
             <div class="info-item">
               <span class="info-k">码流录制策略：</span>
-              <span class="info-v">原始码流直通复制 (零重编码)</span>
+              <span class="info-v">{{ stats.record_strategy || '原始码流直通复制 (零重编码)' }}</span>
             </div>
             <div class="info-item">
               <span class="info-k">防误写安全机制：</span>
-              <span class="info-v text-green">已启用挂载点熔断保护</span>
+              <span class="info-v text-green">{{ stats.guard_status || '已启用挂载点熔断保护与空间循环回收' }}</span>
             </div>
           </div>
         </el-card>
@@ -137,6 +143,12 @@ const stats = ref({
   online_cameras: 0,
   recording_cams: 0,
   global_record: true,
+  device_model: '',
+  cpu_model: '',
+  nic_info: '',
+  cifs_status: '',
+  record_strategy: '原始码流直通复制 (零重编码)',
+  guard_status: '已启用挂载点熔断保护与空间循环回收',
 })
 
 const quickCameras = ref<any[]>([])
