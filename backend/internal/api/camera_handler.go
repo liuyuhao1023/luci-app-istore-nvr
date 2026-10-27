@@ -140,6 +140,12 @@ func (h *CameraHandler) TestConnection(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "连接测试成功", "data": info})
 }
 
+// GetSubnets 获取软路由检测到的所有网络接口与网段
+func (h *CameraHandler) GetSubnets(c *gin.Context) {
+	subnets := h.camService.GetLocalSubnets()
+	c.JSON(http.StatusOK, gin.H{"code": 0, "data": subnets})
+}
+
 type ScanReq struct {
 	Subnets      []string `json:"subnets"`       // 用户输入的跨网段列表，如 ["192.168.1.0/24", "192.168.2.0/24"]
 	UseMulticast bool     `json:"use_multicast"` // 是否同时启用本地组播 WS-Discovery
@@ -150,7 +156,7 @@ func (h *CameraHandler) ScanDevices(c *gin.Context) {
 	var req ScanReq
 	_ = c.ShouldBindJSON(&req)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	devices, err := h.camService.ScanDevices(ctx, req.Subnets, req.UseMulticast)

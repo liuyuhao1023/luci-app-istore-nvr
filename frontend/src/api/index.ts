@@ -36,8 +36,11 @@ export default {
   testCamera(data: any) {
     return api.post('/cameras/test', data)
   },
+  getLocalSubnets() {
+    return api.get('/cameras/subnets')
+  },
   scanDevices(data: { subnets: string[]; use_multicast: boolean }) {
-    return api.post('/cameras/scan', data)
+    return api.post('/cameras/scan', data, { timeout: 60000 })
   },
   toggleCameraRecord(id: number, enabled: boolean) {
     return api.put(`/cameras/${id}/record`, { enabled })

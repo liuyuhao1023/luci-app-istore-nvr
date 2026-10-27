@@ -1,15 +1,78 @@
 package adapter
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+// LocalSubnet 本地网卡接口及网段信息
+type LocalSubnet struct {
+	Interface string `json:"interface"`
+	IP        string `json:"ip"`
+	Subnet    string `json:"subnet"`
+	Broadcast string `json:"broadcast"`
+}
+
+// GetLocalSubnets 动态获取本机所有活跃物理/局域网接口的网段与广播地址
+func GetLocalSubnets() []LocalSubnet {
+	var list []LocalSubnet
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return list
+	}
+
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		name := iface.Name
+		if strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "lo") {
+			continue
+		}
+
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP == nil {
+				continue
+			}
+			ip4 := ipNet.IP.To4()
+			if ip4 == nil || ip4.IsLoopback() {
+				continue
+			}
+
+			mask := ipNet.Mask
+			bcast := make(net.IP, len(ip4))
+			for i := 0; i < len(ip4); i++ {
+				bcast[i] = ip4[i] | ^mask[i]
+			}
+
+			networkIP := ip4.Mask(mask)
+			ones, _ := mask.Size()
+			cidr := fmt.Sprintf("%s/%d", networkIP.String(), ones)
+
+			list = append(list, LocalSubnet{
+				Interface: name,
+				IP:        ip4.String(),
+				Subnet:    cidr,
+				Broadcast: bcast.String(),
+			})
+		}
+	}
+	return list
+}
 
 // DiscoveryEngine 跨网段与本网段摄像头发现引擎
 type DiscoveryEngine struct{}
@@ -33,45 +96,77 @@ const wsDiscoveryProbeXML = `<?xml version="1.0" encoding="utf-8"?>
   </Body>
 </Envelope>`
 
-// ProbeMulticast 执行本地局域网 ONVIF 组播自动发现
+// ProbeMulticast 多接口并发执行 ONVIF 组播 (239.255.255.250) 与定向广播探测
 func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, error) {
 	if timeoutSec <= 0 {
-		timeoutSec = 3
+		timeoutSec = 2
 	}
 
-	multicastAddr, err := net.ResolveUDPAddr("udp4", "239.255.255.250:3702")
-	if err != nil {
-		return nil, err
-	}
-
-	conn, err := net.ListenUDP("udp4", nil)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-
-	_ = conn.SetDeadline(time.Now().Add(time.Duration(timeoutSec) * time.Second))
-
-	// 发送组播 Probe
-	if _, err := conn.WriteTo([]byte(wsDiscoveryProbeXML), multicastAddr); err != nil {
-		return nil, err
-	}
-
+	subnets := GetLocalSubnets()
 	results := make(map[string]DiscoveredDevice)
-	buf := make([]byte, 8192)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
 
-	for {
-		n, src, err := conn.ReadFrom(buf)
-		if err != nil {
-			break // 超时正常退出
-		}
-
-		ipStr := src.(*net.UDPAddr).IP.String()
-		dev := parseWSDiscoveryResponse(buf[:n], ipStr, "onvif_multicast")
-		if dev != nil {
-			results[dev.IP] = *dev
-		}
+	multicastAddr, _ := net.ResolveUDPAddr("udp4", "239.255.255.250:3702")
+	selfIPs := make(map[string]bool)
+	for _, s := range subnets {
+		selfIPs[s.IP] = true
 	}
+	arpTable := getArpTable()
+
+	for _, sub := range subnets {
+		wg.Add(1)
+		go func(s LocalSubnet) {
+			defer wg.Done()
+			localAddr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(s.IP, "0"))
+			if err != nil {
+				return
+			}
+			conn, err := net.ListenUDP("udp4", localAddr)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+
+			_ = conn.SetDeadline(time.Now().Add(time.Duration(timeoutSec) * time.Second))
+
+			// 同时向组播与定向广播地址发包，彻底穿透跨网卡与非标准组播交换机
+			if multicastAddr != nil {
+				_, _ = conn.WriteTo([]byte(wsDiscoveryProbeXML), multicastAddr)
+			}
+			if s.Broadcast != "" {
+				if bcastAddr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(s.Broadcast, "3702")); err == nil {
+					_, _ = conn.WriteTo([]byte(wsDiscoveryProbeXML), bcastAddr)
+				}
+			}
+
+			buf := make([]byte, 8192)
+			for {
+				n, src, err := conn.ReadFrom(buf)
+				if err != nil {
+					break // 超时正常退出
+				}
+
+				ipStr := src.(*net.UDPAddr).IP.String()
+				if selfIPs[ipStr] {
+					continue
+				}
+
+				dev := parseWSDiscoveryResponse(buf[:n], ipStr, "onvif_multicast")
+				if dev != nil {
+					dev.Subnet = s.Subnet
+					if mac, ok := arpTable[dev.IP]; ok {
+						dev.MAC = mac
+					}
+					mu.Lock()
+					results[dev.IP] = *dev
+					mu.Unlock()
+				}
+			}
+		}(sub)
+	}
+
+	wg.Wait()
 
 	var list []DiscoveredDevice
 	for _, dev := range results {
@@ -80,13 +175,45 @@ func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, er
 	return list, nil
 }
 
-// ScanSubnets 扫描用户指定的多个网段 (CIDR 或 IP范围)，跨网段探测摄像头
+// 常用监控摄像头服务端口: 554(RTSP), 80(HTTP), 8000(海康SDK), 37777(大华), 5552(海康自定义), 8080, 8899(ONVIF), 9101(中维), 34567(雄迈)
+var commonCameraPorts = []int{554, 80, 8000, 37777, 5552, 8080, 8899, 9101, 34567}
+
+// ScanSubnets 极速并发扫描指定网段 (CIDR 或 IP范围)，自动展开所有本机网段并探测摄像头
 func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, concurrency int) ([]DiscoveredDevice, error) {
 	if concurrency <= 0 {
-		concurrency = 30
+		concurrency = 100 // 高并发，确保 /24 网段 1~2 秒内完成
+	}
+
+	localSubs := GetLocalSubnets()
+	selfIPs := make(map[string]bool)
+	for _, s := range localSubs {
+		selfIPs[s.IP] = true
+	}
+
+	// 自动识别 "all", "所有网段" 或空列表 -> 自动填充所有网卡网段
+	if len(cidrList) == 0 {
+		for _, s := range localSubs {
+			cidrList = append(cidrList, s.Subnet)
+		}
+	} else {
+		var expanded []string
+		for _, item := range cidrList {
+			trimmed := strings.TrimSpace(item)
+			if strings.EqualFold(trimmed, "all") || trimmed == "所有网段" || trimmed == "本机全部网段" {
+				for _, s := range localSubs {
+					expanded = append(expanded, s.Subnet)
+				}
+			} else if trimmed != "" {
+				expanded = append(expanded, trimmed)
+			}
+		}
+		cidrList = expanded
 	}
 
 	var targetIPs []string
+	seenIP := make(map[string]bool)
+	ipToSubnet := make(map[string]string)
+
 	for _, item := range cidrList {
 		item = strings.TrimSpace(item)
 		if item == "" {
@@ -94,13 +221,21 @@ func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, co
 		}
 		ips, err := parseIPRangeOrCIDR(item)
 		if err == nil {
-			targetIPs = append(targetIPs, ips...)
+			for _, ip := range ips {
+				if !seenIP[ip] && !selfIPs[ip] {
+					seenIP[ip] = true
+					targetIPs = append(targetIPs, ip)
+					ipToSubnet[ip] = item
+				}
+			}
 		}
 	}
 
 	if len(targetIPs) == 0 {
 		return nil, fmt.Errorf("未解析到有效的扫描目标IP")
 	}
+
+	arpTable := getArpTable()
 
 	ipChan := make(chan string, len(targetIPs))
 	for _, ip := range targetIPs {
@@ -122,6 +257,12 @@ func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, co
 					return
 				default:
 					if dev := d.probeSingleTarget(ip); dev != nil {
+						if sub, ok := ipToSubnet[dev.IP]; ok {
+							dev.Subnet = sub
+						}
+						if mac, ok := arpTable[dev.IP]; ok {
+							dev.MAC = mac
+						}
 						mu.Lock()
 						discovered = append(discovered, *dev)
 						mu.Unlock()
@@ -135,29 +276,40 @@ func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, co
 	return discovered, nil
 }
 
-// probeSingleTarget 对单个跨网段 IP 进行多协议探测
+// probeSingleTarget 快速单目标多协议并发探测
 func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
-	timeout := 1200 * time.Millisecond
-
-	// 1. 发送单播 ONVIF Probe 验证
-	if unicastDev := d.probeUnicastONVIF(ip, timeout); unicastDev != nil {
-		return unicastDev
-	}
-
-	// 2. 探测端口是否开放
-	httpOpen := isTCPPortOpen(ip, 80, timeout)
-	rtspOpen := isTCPPortOpen(ip, 554, timeout)
-	hikPortOpen := isTCPPortOpen(ip, 8000, timeout)
-	dahuaPortOpen := isTCPPortOpen(ip, 37777, timeout)
-	jvsPortOpen := isTCPPortOpen(ip, 9101, timeout)
-
-	if !httpOpen && !rtspOpen && !hikPortOpen && !dahuaPortOpen && !jvsPortOpen {
+	// 1. 常用端口并发探测 (350ms 超时，死 IP 不会产生累积延迟)
+	connectTimeout := 350 * time.Millisecond
+	openPort := checkAnyCameraPortOpen(ip, commonCameraPorts, connectTimeout)
+	if openPort == 0 {
 		return nil
 	}
 
+	// 2. 确认有端口开放后，探测单播 ONVIF Probe (500ms 超时)
+	if unicastDev := d.probeUnicastONVIF(ip, 500*time.Millisecond); unicastDev != nil {
+		if unicastDev.Port == 0 || unicastDev.Port == 554 {
+			if openPort == 5552 || openPort == 554 {
+				unicastDev.Port = openPort
+			}
+		}
+		return unicastDev
+	}
+
 	// 3. 自动识别设备品牌厂商
-	brand := DetectBrand(ip, 80, 554)
-	if brand == "" {
+	brand := DetectBrand(ip, 80, openPort)
+	if brand == "" || brand == "general" {
+		// 严密检查: 如果只有普通 HTTP/Web 端口 (80/8080) 开放，而无任何视频码流/监控私有端口 (554/5552/8000/37777/9101/34567)
+		// 且未响应 ONVIF，说明只是普通路由器、交换机或 NAS Web 管理页面，过滤排除
+		hasVideoService := isTCPPortOpen(ip, 554, 300*time.Millisecond) ||
+			isTCPPortOpen(ip, 5552, 300*time.Millisecond) ||
+			isTCPPortOpen(ip, 8000, 300*time.Millisecond) ||
+			isTCPPortOpen(ip, 37777, 300*time.Millisecond) ||
+			isTCPPortOpen(ip, 9101, 300*time.Millisecond) ||
+			isTCPPortOpen(ip, 34567, 300*time.Millisecond)
+
+		if !hasVideoService {
+			return nil
+		}
 		brand = "general"
 	}
 
@@ -177,13 +329,50 @@ func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
 		modelName = "宇视网络摄像机"
 	}
 
+	rtspPort := 554
+	if openPort == 5552 || openPort == 554 {
+		rtspPort = openPort
+	}
+
 	return &DiscoveredDevice{
 		IP:          ip,
-		Port:        554,
+		Port:        rtspPort,
 		Brand:       brand,
 		Model:       modelName,
 		ProbeMethod: "auto_detect",
 	}
+}
+
+// checkAnyCameraPortOpen 并发探测端口
+func checkAnyCameraPortOpen(ip string, ports []int, timeout time.Duration) int {
+	type portRes struct {
+		port int
+		open bool
+	}
+	ch := make(chan portRes, len(ports))
+	for _, p := range ports {
+		go func(port int) {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+			if err == nil {
+				_ = conn.Close()
+				ch <- portRes{port: port, open: true}
+			} else {
+				ch <- portRes{port: port, open: false}
+			}
+		}(p)
+	}
+
+	firstOpen := 0
+	for i := 0; i < len(ports); i++ {
+		res := <-ch
+		if res.open {
+			// 优先保留 554, 5552, 8000
+			if firstOpen == 0 || res.port == 554 || res.port == 5552 || res.port == 8000 {
+				firstOpen = res.port
+			}
+		}
+	}
+	return firstOpen
 }
 
 // probeUnicastONVIF 发送单播 UDP 3702 探测跨网段 ONVIF 设备
@@ -233,8 +422,19 @@ func parseWSDiscoveryResponse(data []byte, ip, method string) *DiscoveredDevice 
 	}
 
 	raw := string(data)
-	if strings.Contains(strings.ToLower(raw), "hikvision") || strings.Contains(strings.ToLower(raw), "hik") {
+	lower := strings.ToLower(raw)
+	if strings.Contains(lower, "hikvision") || strings.Contains(lower, "hik") {
 		dev.Brand = "hikvision"
+	} else if strings.Contains(lower, "dahua") || strings.Contains(lower, "dh-") {
+		dev.Brand = "dahua"
+	} else if strings.Contains(lower, "jovision") || strings.Contains(lower, "jvs") {
+		dev.Brand = "jovision"
+	} else if strings.Contains(lower, "tp-link") || strings.Contains(lower, "tplink") {
+		dev.Brand = "tplink"
+	} else if strings.Contains(lower, "uniview") || strings.Contains(lower, "univ") {
+		dev.Brand = "uniview"
+	} else if strings.Contains(lower, "xiongmai") || strings.Contains(lower, "xm") {
+		dev.Brand = "xiongmai"
 	}
 
 	// 简易抽取 XAddrs 地址
@@ -251,24 +451,27 @@ func parseWSDiscoveryResponse(data []byte, ip, method string) *DiscoveredDevice 
 		}
 	}
 
+	if dev.Model == "" {
+		dev.Model = "ONVIF 兼容网络摄像机"
+	}
+
 	return dev
 }
 
-// parseIPRangeOrCIDR 解析 CIDR (如 192.168.2.0/24) 或范围 (如 192.168.2.1-192.168.2.50)
+// parseIPRangeOrCIDR 解析用户输入的 IP、网段(CIDR) 或范围 (IP-IP)
 func parseIPRangeOrCIDR(input string) ([]string, error) {
 	input = strings.TrimSpace(input)
 
-	// 情况 1: CIDR
-	if strings.Contains(input, "/") {
-		ip, ipnet, err := net.ParseCIDR(input)
-		if err != nil {
-			return nil, err
-		}
+	// 情况 1: CIDR 格式
+	if _, ipNet, err := net.ParseCIDR(input); err == nil {
 		var ips []string
-		for curr := ip.Mask(ipnet.Mask); ipnet.Contains(curr); incIP(curr) {
-			ips = append(ips, curr.String())
+		for ip := ipNet.IP.Mask(ipNet.Mask); ipNet.Contains(ip); incIP(ip) {
+			ips = append(ips, ip.String())
+			if len(ips) > 2048 {
+				break
+			}
 		}
-		// 去除网络号与广播地址 (针对 /24 常见子网)
+		// 去除网络号与广播地址 (针对 /24 等子网)
 		if len(ips) > 2 {
 			return ips[1 : len(ips)-1], nil
 		}
@@ -285,7 +488,6 @@ func parseIPRangeOrCIDR(input string) ([]string, error) {
 			if strings.Contains(endStr, ".") {
 				endIP = net.ParseIP(endStr)
 			} else {
-				// 简写: 192.168.2.1-50
 				lastDot := strings.LastIndex(parts[0], ".")
 				if lastDot != -1 {
 					endIP = net.ParseIP(parts[0][:lastDot+1] + endStr)
@@ -299,7 +501,7 @@ func parseIPRangeOrCIDR(input string) ([]string, error) {
 				for bytes.Compare(curr, endIP) <= 0 {
 					ips = append(ips, curr.String())
 					incIP(curr)
-					if len(ips) > 512 { // 限制单次扫描数量防止雪崩
+					if len(ips) > 2048 {
 						break
 					}
 				}
@@ -323,4 +525,28 @@ func incIP(ip net.IP) {
 			break
 		}
 	}
+}
+
+// getArpTable 从系统 /proc/net/arp 读取邻居表
+func getArpTable() map[string]string {
+	table := make(map[string]string)
+	f, err := os.Open("/proc/net/arp")
+	if err != nil {
+		return table
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) >= 4 && fields[0] != "IP" {
+			ip := fields[0]
+			flags := fields[2]
+			mac := fields[3]
+			if flags != "0x0" && mac != "00:00:00:00:00:00" {
+				table[ip] = mac
+			}
+		}
+	}
+	return table
 }

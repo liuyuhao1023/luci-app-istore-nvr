@@ -41,6 +41,7 @@ func SetupRouter(
 		apiGroup.POST("/cameras/:id/refresh", camHandler.RefreshCamera)
 		apiGroup.DELETE("/cameras/:id", camHandler.DeleteCamera)
 		apiGroup.POST("/cameras/test", camHandler.TestConnection)
+		apiGroup.GET("/cameras/subnets", camHandler.GetSubnets)
 		apiGroup.POST("/cameras/scan", camHandler.ScanDevices)
 		apiGroup.PUT("/cameras/:id/record", camHandler.ToggleCameraRecord)
 		apiGroup.POST("/cameras/batch/record", camHandler.BatchRecord)

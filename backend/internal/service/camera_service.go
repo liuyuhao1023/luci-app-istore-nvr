@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -346,14 +347,37 @@ func (s *CameraService) pollAllCameras() {
 	wg.Wait()
 }
 
+// GetLocalSubnets 获取软路由所有网卡接口的网段配置
+func (s *CameraService) GetLocalSubnets() []adapter.LocalSubnet {
+	return adapter.GetLocalSubnets()
+}
+
 // ScanDevices 跨网段扫描与自动探测
 func (s *CameraService) ScanDevices(ctx context.Context, subnets []string, useMulticast bool) ([]adapter.DiscoveredDevice, error) {
 	var all []adapter.DiscoveredDevice
 	resultsMap := make(map[string]adapter.DiscoveredDevice)
 
-	// 1. 如果勾选或未指定网段，执行本地组播发现
-	if useMulticast || len(subnets) == 0 {
-		multicastList, err := s.discoveryEngine.ProbeMulticast(3)
+	// 若未指定网段，或明确指定了 "all" / "所有网段"，自动载入本机所有网段
+	isAll := len(subnets) == 0
+	for _, sub := range subnets {
+		trimmed := strings.TrimSpace(sub)
+		if strings.EqualFold(trimmed, "all") || trimmed == "所有网段" || trimmed == "本机全部网段" {
+			isAll = true
+			break
+		}
+	}
+
+	if isAll {
+		localSubs := adapter.GetLocalSubnets()
+		subnets = make([]string, 0, len(localSubs))
+		for _, ls := range localSubs {
+			subnets = append(subnets, ls.Subnet)
+		}
+	}
+
+	// 1. 如果勾选或全网段扫描，并发执行多网卡组播与广播 WS-Discovery 发现
+	if useMulticast || isAll {
+		multicastList, err := s.discoveryEngine.ProbeMulticast(2)
 		if err == nil {
 			for _, dev := range multicastList {
 				resultsMap[dev.IP] = dev
@@ -361,13 +385,19 @@ func (s *CameraService) ScanDevices(ctx context.Context, subnets []string, useMu
 		}
 	}
 
-	// 2. 如果提供了网段列表，执行并发单播跨网段扫描
+	// 2. 执行并发快速跨网段端口与协议探测 (100并发)
 	if len(subnets) > 0 {
-		subnetList, err := s.discoveryEngine.ScanSubnets(ctx, subnets, 25)
+		subnetList, err := s.discoveryEngine.ScanSubnets(ctx, subnets, 100)
 		if err == nil {
 			for _, dev := range subnetList {
-				if _, exists := resultsMap[dev.IP]; !exists {
+				if existing, exists := resultsMap[dev.IP]; !exists {
 					resultsMap[dev.IP] = dev
+				} else {
+					// 补充 Subnet 或 MAC
+					if existing.Subnet == "" && dev.Subnet != "" {
+						existing.Subnet = dev.Subnet
+						resultsMap[dev.IP] = existing
+					}
 				}
 			}
 		}

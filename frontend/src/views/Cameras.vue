@@ -378,28 +378,59 @@
     </el-dialog>
 
     <!-- 跨网段扫描与自动探测对话框 -->
-    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="680px">
+    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="750px">
       <div class="scan-panel">
         <el-form label-width="120px">
-          <el-form-item label="扫描网段列表">
+          <el-form-item label="探测扫描范围">
+            <el-radio-group v-model="scanMode">
+              <el-radio-button label="all">扫描所有网段 (推荐)</el-radio-button>
+              <el-radio-button label="custom">自定义网段</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item v-if="scanMode === 'all'" label="已识别的网卡">
+            <div class="detected-subnets">
+              <el-tag
+                v-for="s in localSubnets"
+                :key="s.interface"
+                class="subnet-tag"
+                type="success"
+                effect="plain"
+              >
+                <strong>{{ s.interface }}</strong>: {{ s.subnet }} (IP: {{ s.ip }})
+              </el-tag>
+              <div v-if="localSubnets.length === 0" class="text-gray">
+                正在探测本机物理网卡网段...
+              </div>
+            </div>
+          </el-form-item>
+
+          <el-form-item v-if="scanMode === 'custom'" label="扫描网段列表">
             <el-input
               v-model="scanSubnetsInput"
               type="textarea"
               rows="3"
               placeholder="每行一个网段或范围，例如：
+192.168.0.0/24
 192.168.1.0/24
 192.168.2.1-192.168.2.100"
             />
+            <div style="margin-top: 6px;">
+              <el-button link type="primary" size="small" @click="resetToLocalSubnets">
+                自动填充当前软路由识别到的所有网段
+              </el-button>
+            </div>
           </el-form-item>
-          <el-form-item label="组播发现">
-            <el-checkbox v-model="scanUseMulticast">同时执行本地局域网 ONVIF 组播探测</el-checkbox>
+
+          <el-form-item label="多网卡发现">
+            <el-checkbox v-model="scanUseMulticast">同时在所有网卡上执行 ONVIF 组播与定向广播发现</el-checkbox>
           </el-form-item>
         </el-form>
 
         <div class="scan-action">
           <el-button type="primary" :loading="scanning" @click="startScan">
             <el-icon><Search /></el-icon>
-            {{ scanning ? '正在并发扫描探测网段...' : '开始跨网段探测' }}
+            {{ scanning ? '正在并发扫描探测网段...' : (scanMode === 'all' ? '一键并发扫描所有网段' : '开始跨网段探测') }}
           </el-button>
         </div>
 
@@ -408,20 +439,26 @@
         <el-table
           v-if="discoveredDevices.length > 0"
           :data="discoveredDevices"
-          max-height="260"
+          max-height="300"
           @selection-change="handleDiscoveredSelect"
         >
           <el-table-column type="selection" width="45" />
-          <el-table-column prop="ip" label="IP 地址" width="140" />
-          <el-table-column prop="brand" label="品牌" width="115" align="center">
+          <el-table-column prop="ip" label="IP 地址" width="135" />
+          <el-table-column prop="subnet" label="所属网段" width="130">
+            <template #default="{ row }">
+              <el-tag size="small" type="info">{{ row.subnet || '默认网段' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="mac" label="MAC 地址" width="145" />
+          <el-table-column prop="brand" label="品牌" width="110" align="center">
             <template #default="{ row }">
               <el-tag :type="getBrandTagType(row.brand)" size="small">
                 {{ getBrandLabel(row.brand) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="model" label="型号/描述" />
-          <el-table-column prop="probe_method" label="探测途径" width="130" />
+          <el-table-column prop="model" label="型号/描述" min-width="140" show-overflow-tooltip />
+          <el-table-column prop="port" label="端口" width="70" align="center" />
         </el-table>
       </div>
 
@@ -500,7 +537,9 @@ const camForm = ref<any>({
 // 扫描
 const scanDialogVisible = ref(false)
 const scanning = ref(false)
-const scanSubnetsInput = ref('192.168.1.0/24')
+const scanMode = ref<'all' | 'custom'>('all')
+const localSubnets = ref<any[]>([])
+const scanSubnetsInput = ref('192.168.0.0/24\n192.168.1.0/24')
 const scanUseMulticast = ref(true)
 const discoveredDevices = ref<any[]>([])
 const selectedDiscovered = ref<any[]>([])
@@ -865,17 +904,45 @@ const deleteCamera = async (id: number) => {
   }
 }
 
-const openScanDialog = () => {
+const loadSubnets = async () => {
+  try {
+    const res: any = await api.getLocalSubnets()
+    if (res.code === 0 && res.data && res.data.length > 0) {
+      localSubnets.value = res.data
+      const lines = res.data.map((s: any) => s.subnet)
+      scanSubnetsInput.value = lines.join('\n')
+    }
+  } catch (e) {
+    console.error('获取网段列表失败', e)
+  }
+}
+
+const resetToLocalSubnets = () => {
+  if (localSubnets.value.length > 0) {
+    scanSubnetsInput.value = localSubnets.value.map((s: any) => s.subnet).join('\n')
+  }
+}
+
+const openScanDialog = async () => {
   discoveredDevices.value = []
   selectedDiscovered.value = []
   scanDialogVisible.value = true
+  await loadSubnets()
 }
 
 const startScan = async () => {
-  const subnets = scanSubnetsInput.value
-    .split('\n')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0)
+  let subnets: string[] = []
+  if (scanMode.value === 'all') {
+    subnets = localSubnets.value.map((s: any) => s.subnet)
+    if (subnets.length === 0) {
+      subnets = ['all']
+    }
+  } else {
+    subnets = scanSubnetsInput.value
+      .split('\n')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+  }
 
   scanning.value = true
   try {
@@ -888,7 +955,7 @@ const startScan = async () => {
       if (res.data.length === 0) {
         ElMessage.info('未在指定网段中扫描到开放端口的摄像头')
       } else {
-        ElMessage.success(`探测完成，发现 ${res.data.length} 台设备！`)
+        ElMessage.success(`探测完成，成功发现 ${res.data.length} 台设备！`)
       }
     }
   } catch (e: any) {
@@ -906,9 +973,11 @@ const importDiscovered = async () => {
   let successCount = 0
   for (const dev of selectedDiscovered.value) {
     try {
+      const brandLabel = getBrandLabel(dev.brand || 'hikvision')
       await api.addCamera({
-        name: `海康-${dev.ip.split('.').slice(-2).join('.')}`,
+        name: `${brandLabel}-${dev.ip.split('.').slice(-2).join('.')}`,
         ip: dev.ip,
+        subnet: dev.subnet || '',
         rtsp_port: dev.port || 554,
         http_port: 80,
         username: 'admin',
@@ -1028,6 +1097,18 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.detected-subnets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.text-gray {
+  color: #94a3b8;
+  font-size: 13px;
 }
 
 .scan-action {
