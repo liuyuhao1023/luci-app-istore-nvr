@@ -81,7 +81,30 @@ func (g *GeneralAdapter) ConnectTest(camera *model.Camera, password string) (*De
 	addr := net.JoinHostPort(camera.IP, strconv.Itoa(rtspPort))
 	conn, err := net.DialTimeout("tcp", addr, timeout)
 	if err != nil {
-		return nil, fmt.Errorf("设备 RTSP 端口 (%s) 无法连接: %w", addr, err)
+		candidatePorts := []int{5552, 5553, 5554, 5555, 5556, 5557, 5558, 5559, 5560, 8554, 554}
+		foundPort := 0
+		for _, cp := range candidatePorts {
+			if cp == rtspPort {
+				continue
+			}
+			tConn, tErr := net.DialTimeout("tcp", net.JoinHostPort(camera.IP, strconv.Itoa(cp)), 500*time.Millisecond)
+			if tErr == nil {
+				tConn.Close()
+				foundPort = cp
+				break
+			}
+		}
+
+		if foundPort > 0 {
+			camera.RTSPPort = foundPort
+			rtspPort = foundPort
+			addr = net.JoinHostPort(camera.IP, strconv.Itoa(rtspPort))
+			conn, err = net.DialTimeout("tcp", addr, timeout)
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("设备 RTSP 端口 (%s) 无法连接: %w", addr, err)
+		}
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(timeout))

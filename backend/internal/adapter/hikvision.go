@@ -244,7 +244,31 @@ func (h *HikvisionAdapter) probeRTSP(camera *model.Camera, password string, dial
 	addr := net.JoinHostPort(camera.IP, strconv.Itoa(rtspPort))
 	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("RTSP 端口 (%s) 无法连接: %w", addr, err)
+		// 自动故障转移：如果配置端口无法连接，自动并发探测常见自定义 RTSP 端口池 (5552~5565, 8554, 554)
+		candidatePorts := []int{5552, 5553, 5554, 5555, 5556, 5557, 5558, 5559, 5560, 8554, 554}
+		foundPort := 0
+		for _, cp := range candidatePorts {
+			if cp == rtspPort {
+				continue
+			}
+			tConn, tErr := dialer.Dial("tcp", net.JoinHostPort(camera.IP, strconv.Itoa(cp)))
+			if tErr == nil {
+				tConn.Close()
+				foundPort = cp
+				break
+			}
+		}
+
+		if foundPort > 0 {
+			camera.RTSPPort = foundPort
+			rtspPort = foundPort
+			addr = net.JoinHostPort(camera.IP, strconv.Itoa(rtspPort))
+			conn, err = dialer.Dial("tcp", addr)
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("RTSP 端口 (%s) 无法连接: %w", addr, err)
+		}
 	}
 	defer conn.Close()
 
@@ -281,6 +305,8 @@ func (h *HikvisionAdapter) probeRTSP(camera *model.Camera, password string, dial
 
 	return &DeviceInfo{
 		Brand:         "hikvision",
+		Model:         "海康威视网络摄像机",
+		RTSPPort:      rtspPort,
 		MainStreamURL: mainStream,
 		SubStreamURL:  subStream,
 		IsOnline:      true,

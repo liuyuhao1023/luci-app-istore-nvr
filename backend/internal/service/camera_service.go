@@ -155,15 +155,23 @@ func (s *CameraService) UpdateCamera(id uint, updateData *model.Camera, rawPassw
 		cam.PasswordEnc = enc
 	}
 
+	portChanged := updateData.RTSPPort > 0 && updateData.RTSPPort != cam.RTSPPort
+	ipChanged := updateData.IP != "" && updateData.IP != cam.IP
+	passChanged := rawPassword != ""
+
 	// 优先尊重用户在前端输入的自定义或修改后的码流
-	if updateData.MainStreamURL != "" {
+	if updateData.MainStreamURL != "" && !portChanged && !ipChanged && !passChanged {
 		cam.MainStreamURL = updateData.MainStreamURL
+	} else {
+		cam.MainStreamURL = ""
 	}
-	if updateData.SubStreamURL != "" {
+	if updateData.SubStreamURL != "" && !portChanged && !ipChanged && !passChanged {
 		cam.SubStreamURL = updateData.SubStreamURL
+	} else {
+		cam.SubStreamURL = ""
 	}
 
-	// 若未指定码流地址，根据当前品牌适配器重新生成
+	// 若未指定码流地址或参数已变更，根据当前品牌适配器重新生成
 	if cam.MainStreamURL == "" || cam.SubStreamURL == "" {
 		plainPass, _ := utils.DecryptPassword(cam.PasswordEnc)
 		adp := adapter.GetAdapter(cam.Brand)

@@ -159,15 +159,19 @@ func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, er
 					if mac, ok := arpTable[dev.IP]; ok {
 						dev.MAC = mac
 					}
-					// 自动检查是否开放非标准 RTSP 端口 (如 5552, 8554 等)
-					if !isTCPPortOpen(dev.IP, 554, 150*time.Millisecond) {
-						if isTCPPortOpen(dev.IP, 5552, 150*time.Millisecond) {
-							dev.RTSPPort = 5552
-							dev.Port = 5552
-						} else if isTCPPortOpen(dev.IP, 8554, 150*time.Millisecond) {
-							dev.RTSPPort = 8554
-							dev.Port = 8554
+					// 自动检查是否开放非标准 RTSP 端口 (如 5552~5565, 8554 等)
+					foundCustom := false
+					for p := 5552; p <= 5565; p++ {
+						if isTCPPortOpen(dev.IP, p, 100*time.Millisecond) {
+							dev.RTSPPort = p
+							dev.Port = p
+							foundCustom = true
+							break
 						}
+					}
+					if !foundCustom && isTCPPortOpen(dev.IP, 8554, 100*time.Millisecond) {
+						dev.RTSPPort = 8554
+						dev.Port = 8554
 					}
 					mu.Lock()
 					results[dev.IP] = *dev
@@ -186,8 +190,12 @@ func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, er
 	return list, nil
 }
 
-// 常用监控摄像头服务端口: 554(RTSP), 80(HTTP), 8000(海康SDK/HTTP), 37777(大华), 5552(自定义RTSP), 8080(HTTP), 8899(ONVIF), 88(HTTP), 8554(RTSP), 9101(中维), 34567(雄迈)
-var commonCameraPorts = []int{554, 80, 8000, 37777, 5552, 8080, 8899, 88, 8554, 9101, 34567}
+// 常用监控摄像头服务端口: 554(RTSP), 5552~5565(多路自定义RTSP端口池), 80(HTTP), 8000(海康SDK/HTTP), 37777(大华), 8080(HTTP), 8899(ONVIF), 88(HTTP), 8554(RTSP), 9101(中维), 34567(雄迈)
+var commonCameraPorts = []int{
+	554,
+	5552, 5553, 5554, 5555, 5556, 5557, 5558, 5559, 5560, 5561, 5562, 5563, 5564, 5565,
+	80, 8000, 37777, 8080, 8899, 88, 8554, 9101, 34567,
+}
 
 // ScanSubnets 极速并发扫描指定网段 (CIDR 或 IP范围)，自动展开所有本机网段并探测摄像头
 func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, concurrency int) ([]DiscoveredDevice, error) {
@@ -296,14 +304,18 @@ func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
 		return nil
 	}
 
-	// 智能识别 RTSP 视频流端口
+	// 智能识别 RTSP 视频流端口 (优先匹配 5552~5565 现场自定义 RTSP 端口池)
 	rtspPort := 554
-	if openPorts[554] {
-		rtspPort = 554
-	} else if openPorts[5552] {
-		rtspPort = 5552
-	} else if openPorts[8554] {
+	for p := 5552; p <= 5565; p++ {
+		if openPorts[p] {
+			rtspPort = p
+			break
+		}
+	}
+	if rtspPort == 554 && openPorts[8554] {
 		rtspPort = 8554
+	} else if rtspPort == 554 && openPorts[554] {
+		rtspPort = 554
 	}
 
 	// 智能识别 HTTP / ONVIF Web 管理端口
@@ -335,10 +347,16 @@ func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
 	// 3. 自动识别设备品牌厂商
 	brand := DetectBrand(ip, httpPort, rtspPort)
 	if brand == "" || brand == "general" {
-		// 严密检查: 如果只有普通 HTTP/Web 端口 (80/8080/88) 开放，而无任何视频码流/监控私有端口 (554/5552/8000/37777/9101/34567/8554)
+		// 严密检查: 如果只有普通 HTTP/Web 端口 (80/8080/88) 开放，而无任何视频码流/监控私有端口
 		// 且未响应 ONVIF，说明只是普通路由器、交换机或 NAS Web 管理页面，过滤排除
-		hasVideoService := openPorts[554] || openPorts[5552] || openPorts[8000] ||
+		hasVideoService := openPorts[554] || openPorts[8000] ||
 			openPorts[37777] || openPorts[9101] || openPorts[34567] || openPorts[8554]
+		for p := 5552; p <= 5565; p++ {
+			if openPorts[p] {
+				hasVideoService = true
+				break
+			}
+		}
 
 		if !hasVideoService {
 			return nil

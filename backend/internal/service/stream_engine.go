@@ -180,15 +180,16 @@ func (e *StreamEngine) RequestStream(cameraID uint, streamType string, clientHos
 	}
 
 	rawPass, _ := utils.DecryptPassword(cam.PasswordEnc)
+	adp := adapter.GetAdapter(cam.Brand)
+	expectedMain, expectedSub := adp.BuildStreamURLs(&cam, rawPass)
 	if strings.Contains(cam.MainStreamURL, ":password@") || cam.MainStreamURL == "" ||
-		strings.Contains(cam.SubStreamURL, ":password@") || cam.SubStreamURL == "" {
-		adp := adapter.GetAdapter(cam.Brand)
-		mURL, sURL := adp.BuildStreamURLs(&cam, rawPass)
-		cam.MainStreamURL = mURL
-		cam.SubStreamURL = sURL
+		strings.Contains(cam.SubStreamURL, ":password@") || cam.SubStreamURL == "" ||
+		cam.MainStreamURL != expectedMain {
+		cam.MainStreamURL = expectedMain
+		cam.SubStreamURL = expectedSub
 		_ = e.db.Model(&cam).Updates(map[string]interface{}{
-			"main_stream_url": mURL,
-			"sub_stream_url":  sURL,
+			"main_stream_url": expectedMain,
+			"sub_stream_url":  expectedSub,
 		})
 	}
 	var rtspURL string
@@ -255,17 +256,18 @@ func (e *StreamEngine) registerPathToMediaMTX(pathName, rtspSource string) error
 	if resp != nil {
 		respBody, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		// 如果已存在，尝试 patch 更新
+		// 如果已存在，使用 replace API 替换更新该路径源
 		if resp.StatusCode == http.StatusBadRequest && bytes.Contains(respBody, []byte("already")) {
-			patchURL := fmt.Sprintf("http://127.0.0.1:9997/v3/config/paths/patch/%s", pathName)
-			patchResp, patchErr := e.httpClient.Post(patchURL, "application/json", bytes.NewReader(bodyBytes))
-			if patchErr == nil && (patchResp.StatusCode == http.StatusOK || patchResp.StatusCode == http.StatusCreated) {
-				_ = patchResp.Body.Close()
+			replaceURL := fmt.Sprintf("http://127.0.0.1:9997/v3/config/paths/replace/%s", pathName)
+			replaceResp, replaceErr := e.httpClient.Post(replaceURL, "application/json", bytes.NewReader(bodyBytes))
+			if replaceErr == nil && (replaceResp.StatusCode == http.StatusOK || replaceResp.StatusCode == http.StatusCreated) {
+				_ = replaceResp.Body.Close()
 				e.registered[pathName] = true
+				log.Printf("[StreamEngine] 成功更新流媒体路径: %s -> %s", pathName, rtspSource)
 				return nil
 			}
-			if patchResp != nil {
-				_ = patchResp.Body.Close()
+			if replaceResp != nil {
+				_ = replaceResp.Body.Close()
 			}
 			e.registered[pathName] = true
 			return nil
