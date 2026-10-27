@@ -54,6 +54,9 @@ export default {
   batchPassword(ids: number[], data: { username?: string; password: string }) {
     return api.post('/cameras/batch/password', { ids, ...data })
   },
+  batchPorts(ids: number[], data: { rtsp_port?: number; http_port?: number }) {
+    return api.post('/cameras/batch/ports', { ids, ...data })
+  },
 
   // 2. 存储管理接口 (含 SMB)
   getStorages() {

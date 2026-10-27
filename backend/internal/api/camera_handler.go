@@ -264,3 +264,23 @@ func (h *CameraHandler) BatchPassword(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "批量更新凭据成功并已同步连接"})
 }
+
+// BatchPorts 批量更新摄像头端口 (RTSP端口 / HTTP端口)
+func (h *CameraHandler) BatchPorts(c *gin.Context) {
+	var req struct {
+		IDs      []uint `json:"ids"`
+		RTSPPort int    `json:"rtsp_port"`
+		HTTPPort int    `json:"http_port"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.camService.BatchUpdatePorts(req.IDs, req.RTSPPort, req.HTTPPort); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "批量更新端口成功并已同步连接"})
+}

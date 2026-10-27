@@ -22,7 +22,9 @@ type DeviceInfo struct {
 // DiscoveredDevice 扫描/探测发现到的设备信息
 type DiscoveredDevice struct {
 	IP           string `json:"ip"`
-	Port         int    `json:"port"`
+	Port         int    `json:"port"` // 向后兼容，等同于 RTSPPort
+	RTSPPort     int    `json:"rtsp_port"`
+	HTTPPort     int    `json:"http_port"`
 	Brand        string `json:"brand"` // hikvision / onvif / unknown
 	Model        string `json:"model"`
 	SerialNumber string `json:"serial_number"`

@@ -273,6 +273,59 @@ func (s *CameraService) BatchUpdatePassword(ids []uint, username, rawPassword st
 	return nil
 }
 
+// BatchUpdatePorts 批量修改摄像头端口配置并重新生成码流
+func (s *CameraService) BatchUpdatePorts(ids []uint, rtspPort, httpPort int) error {
+	if len(ids) == 0 {
+		return errors.New("未指定摄像头")
+	}
+	if rtspPort <= 0 && httpPort <= 0 {
+		return errors.New("请提供有效的 RTSP 端口或 HTTP 端口")
+	}
+
+	var cameras []model.Camera
+	if err := s.db.Where("id IN ?", ids).Find(&cameras).Error; err != nil {
+		return err
+	}
+
+	for _, cam := range cameras {
+		if rtspPort > 0 {
+			cam.RTSPPort = rtspPort
+		}
+		if httpPort > 0 {
+			cam.HTTPPort = httpPort
+		}
+
+		plainPass, _ := utils.DecryptPassword(cam.PasswordEnc)
+		adp := adapter.GetAdapter(cam.Brand)
+		mainURL, subURL := adp.BuildStreamURLs(&cam, plainPass)
+		cam.MainStreamURL = mainURL
+		cam.SubStreamURL = subURL
+
+		// 尝试即时测试连通并更新真实参数
+		if info, testErr := adp.ConnectTest(&cam, plainPass); testErr == nil && info != nil {
+			cam.IsOnline = true
+			if info.Model != "" {
+				cam.Model = info.Model
+			}
+			if info.SerialNumber != "" {
+				cam.SerialNumber = info.SerialNumber
+			}
+			if info.VideoCodec != "" {
+				cam.VideoCodec = info.VideoCodec
+			}
+		}
+
+		_ = s.db.Save(&cam).Error
+
+		// 通知流媒体引擎与录像引擎刷新
+		if s.onCameraOnline != nil {
+			s.onCameraOnline(&cam)
+		}
+	}
+
+	return nil
+}
+
 // TestConnection 跨网段连接测试 (供 API 交互即时调用)
 func (s *CameraService) TestConnection(cam *model.Camera, rawPassword string) (*adapter.DeviceInfo, error) {
 	if rawPassword == "" && cam.PasswordEnc != "" {

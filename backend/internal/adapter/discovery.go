@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -158,6 +159,16 @@ func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, er
 					if mac, ok := arpTable[dev.IP]; ok {
 						dev.MAC = mac
 					}
+					// 自动检查是否开放非标准 RTSP 端口 (如 5552, 8554 等)
+					if !isTCPPortOpen(dev.IP, 554, 150*time.Millisecond) {
+						if isTCPPortOpen(dev.IP, 5552, 150*time.Millisecond) {
+							dev.RTSPPort = 5552
+							dev.Port = 5552
+						} else if isTCPPortOpen(dev.IP, 8554, 150*time.Millisecond) {
+							dev.RTSPPort = 8554
+							dev.Port = 8554
+						}
+					}
 					mu.Lock()
 					results[dev.IP] = *dev
 					mu.Unlock()
@@ -175,8 +186,8 @@ func (d *DiscoveryEngine) ProbeMulticast(timeoutSec int) ([]DiscoveredDevice, er
 	return list, nil
 }
 
-// 常用监控摄像头服务端口: 554(RTSP), 80(HTTP), 8000(海康SDK), 37777(大华), 5552(海康自定义), 8080, 8899(ONVIF), 9101(中维), 34567(雄迈)
-var commonCameraPorts = []int{554, 80, 8000, 37777, 5552, 8080, 8899, 9101, 34567}
+// 常用监控摄像头服务端口: 554(RTSP), 80(HTTP), 8000(海康SDK/HTTP), 37777(大华), 5552(自定义RTSP), 8080(HTTP), 8899(ONVIF), 88(HTTP), 8554(RTSP), 9101(中维), 34567(雄迈)
+var commonCameraPorts = []int{554, 80, 8000, 37777, 5552, 8080, 8899, 88, 8554, 9101, 34567}
 
 // ScanSubnets 极速并发扫描指定网段 (CIDR 或 IP范围)，自动展开所有本机网段并探测摄像头
 func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, concurrency int) ([]DiscoveredDevice, error) {
@@ -280,32 +291,54 @@ func (d *DiscoveryEngine) ScanSubnets(ctx context.Context, cidrList []string, co
 func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
 	// 1. 常用端口并发探测 (350ms 超时，死 IP 不会产生累积延迟)
 	connectTimeout := 350 * time.Millisecond
-	openPort := checkAnyCameraPortOpen(ip, commonCameraPorts, connectTimeout)
-	if openPort == 0 {
+	openPorts := checkAllOpenCameraPorts(ip, commonCameraPorts, connectTimeout)
+	if len(openPorts) == 0 {
 		return nil
+	}
+
+	// 智能识别 RTSP 视频流端口
+	rtspPort := 554
+	if openPorts[554] {
+		rtspPort = 554
+	} else if openPorts[5552] {
+		rtspPort = 5552
+	} else if openPorts[8554] {
+		rtspPort = 8554
+	}
+
+	// 智能识别 HTTP / ONVIF Web 管理端口
+	httpPort := 80
+	if openPorts[80] {
+		httpPort = 80
+	} else if openPorts[8080] {
+		httpPort = 8080
+	} else if openPorts[8899] {
+		httpPort = 8899
+	} else if openPorts[88] {
+		httpPort = 88
+	} else if openPorts[8000] {
+		httpPort = 8000
 	}
 
 	// 2. 确认有端口开放后，探测单播 ONVIF Probe (500ms 超时)
 	if unicastDev := d.probeUnicastONVIF(ip, 500*time.Millisecond); unicastDev != nil {
-		if unicastDev.Port == 0 || unicastDev.Port == 554 {
-			if openPort == 5552 || openPort == 554 {
-				unicastDev.Port = openPort
-			}
+		if unicastDev.RTSPPort == 0 || unicastDev.RTSPPort == 554 {
+			unicastDev.RTSPPort = rtspPort
+			unicastDev.Port = rtspPort
+		}
+		if unicastDev.HTTPPort == 0 || unicastDev.HTTPPort == 80 {
+			unicastDev.HTTPPort = httpPort
 		}
 		return unicastDev
 	}
 
 	// 3. 自动识别设备品牌厂商
-	brand := DetectBrand(ip, 80, openPort)
+	brand := DetectBrand(ip, httpPort, rtspPort)
 	if brand == "" || brand == "general" {
-		// 严密检查: 如果只有普通 HTTP/Web 端口 (80/8080) 开放，而无任何视频码流/监控私有端口 (554/5552/8000/37777/9101/34567)
+		// 严密检查: 如果只有普通 HTTP/Web 端口 (80/8080/88) 开放，而无任何视频码流/监控私有端口 (554/5552/8000/37777/9101/34567/8554)
 		// 且未响应 ONVIF，说明只是普通路由器、交换机或 NAS Web 管理页面，过滤排除
-		hasVideoService := isTCPPortOpen(ip, 554, 300*time.Millisecond) ||
-			isTCPPortOpen(ip, 5552, 300*time.Millisecond) ||
-			isTCPPortOpen(ip, 8000, 300*time.Millisecond) ||
-			isTCPPortOpen(ip, 37777, 300*time.Millisecond) ||
-			isTCPPortOpen(ip, 9101, 300*time.Millisecond) ||
-			isTCPPortOpen(ip, 34567, 300*time.Millisecond)
+		hasVideoService := openPorts[554] || openPorts[5552] || openPorts[8000] ||
+			openPorts[37777] || openPorts[9101] || openPorts[34567] || openPorts[8554]
 
 		if !hasVideoService {
 			return nil
@@ -329,22 +362,19 @@ func (d *DiscoveryEngine) probeSingleTarget(ip string) *DiscoveredDevice {
 		modelName = "宇视网络摄像机"
 	}
 
-	rtspPort := 554
-	if openPort == 5552 || openPort == 554 {
-		rtspPort = openPort
-	}
-
 	return &DiscoveredDevice{
 		IP:          ip,
 		Port:        rtspPort,
+		RTSPPort:    rtspPort,
+		HTTPPort:    httpPort,
 		Brand:       brand,
 		Model:       modelName,
 		ProbeMethod: "auto_detect",
 	}
 }
 
-// checkAnyCameraPortOpen 并发探测端口
-func checkAnyCameraPortOpen(ip string, ports []int, timeout time.Duration) int {
+// checkAllOpenCameraPorts 并发探测所有指定端口的开放状态
+func checkAllOpenCameraPorts(ip string, ports []int, timeout time.Duration) map[int]bool {
 	type portRes struct {
 		port int
 		open bool
@@ -362,17 +392,14 @@ func checkAnyCameraPortOpen(ip string, ports []int, timeout time.Duration) int {
 		}(p)
 	}
 
-	firstOpen := 0
+	openPorts := make(map[int]bool)
 	for i := 0; i < len(ports); i++ {
 		res := <-ch
 		if res.open {
-			// 优先保留 554, 5552, 8000
-			if firstOpen == 0 || res.port == 554 || res.port == 5552 || res.port == 8000 {
-				firstOpen = res.port
-			}
+			openPorts[res.port] = true
 		}
 	}
-	return firstOpen
+	return openPorts
 }
 
 // probeUnicastONVIF 发送单播 UDP 3702 探测跨网段 ONVIF 设备
@@ -417,6 +444,8 @@ func parseWSDiscoveryResponse(data []byte, ip, method string) *DiscoveredDevice 
 	dev := &DiscoveredDevice{
 		IP:          ip,
 		Port:        554,
+		RTSPPort:    554,
+		HTTPPort:    80,
 		Brand:       "general",
 		ProbeMethod: method,
 	}
@@ -437,17 +466,27 @@ func parseWSDiscoveryResponse(data []byte, ip, method string) *DiscoveredDevice 
 		dev.Brand = "xiongmai"
 	}
 
-	// 简易抽取 XAddrs 地址
+	// 简易抽取 XAddrs 地址并尝试提取 HTTP 端口
+	var xaddrs string
 	if start := strings.Index(raw, "<d:XAddrs>"); start != -1 {
 		end := strings.Index(raw[start:], "</d:XAddrs>")
 		if end != -1 {
-			xaddrs := strings.TrimSpace(raw[start+10 : start+end])
+			xaddrs = strings.TrimSpace(raw[start+10 : start+end])
 			dev.Model = fmt.Sprintf("ONVIF (%s)", xaddrs)
 		}
 	} else if start := strings.Index(raw, "http://"); start != -1 {
 		end := strings.IndexAny(raw[start:], " \r\n<\"'")
 		if end != -1 {
-			dev.Model = fmt.Sprintf("ONVIF (%s)", raw[start:start+end])
+			xaddrs = raw[start : start+end]
+			dev.Model = fmt.Sprintf("ONVIF (%s)", xaddrs)
+		}
+	}
+
+	if xaddrs != "" {
+		if u, err := url.Parse(xaddrs); err == nil && u.Port() != "" {
+			if p, err := strconv.Atoi(u.Port()); err == nil && p > 0 {
+				dev.HTTPPort = p
+			}
 		}
 	}
 

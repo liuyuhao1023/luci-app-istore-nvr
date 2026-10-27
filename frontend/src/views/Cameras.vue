@@ -10,6 +10,7 @@
         <el-button :disabled="selectedIds.length === 0" @click="handleBatchRecord(false)">批量停录</el-button>
         <el-button :disabled="selectedIds.length === 0" @click="openBatchStorageDialog">批量改存储</el-button>
         <el-button type="warning" plain :disabled="selectedIds.length === 0" @click="openBatchPasswordDialog">批量设密码</el-button>
+        <el-button type="info" plain :disabled="selectedIds.length === 0" @click="openBatchPortDialog">批量改端口</el-button>
       </div>
 
       <div class="action-right">
@@ -52,9 +53,14 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="IP 地址 / 跨网段配置" min-width="160">
+        <el-table-column label="IP 地址 / 端口配置" min-width="170">
           <template #default="{ row }">
-            <span class="cam-ip">{{ row.ip }}:{{ row.rtsp_port }}</span>
+            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+              <span class="cam-ip">{{ row.ip }}:{{ row.rtsp_port || 554 }}</span>
+              <span v-if="row.http_port && row.http_port !== 80" class="http-port-tag">
+                Web:{{ row.http_port }}
+              </span>
+            </div>
             <div v-if="row.network_interface" class="iface-tag">
               出口网卡: {{ row.network_interface }}
             </div>
@@ -166,7 +172,8 @@
         <div class="m-card-body">
           <div class="m-info-row">
             <span class="m-label">地址：</span>
-            <span class="cam-ip">{{ row.ip }}:{{ row.rtsp_port }}</span>
+            <span class="cam-ip">{{ row.ip }}:{{ row.rtsp_port || 554 }}</span>
+            <span v-if="row.http_port && row.http_port !== 80" class="http-port-tag">Web:{{ row.http_port }}</span>
             <span class="codec-tag ml-auto">{{ row.video_codec || 'H.264' }} · {{ row.resolution || '1080P' }}</span>
           </div>
           <div class="m-info-row">
@@ -382,7 +389,7 @@
     </el-dialog>
 
     <!-- 跨网段扫描与自动探测对话框 -->
-    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="880px">
+    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="1020px">
       <div class="scan-panel">
         <el-form label-width="120px">
           <el-form-item label="探测扫描范围">
@@ -440,60 +447,110 @@
 
         <el-divider v-if="discoveredDevices.length > 0">扫描结果 (找到 {{ discoveredDevices.length }} 台设备)</el-divider>
 
-        <!-- 批量预设密码与验证控制栏 -->
+        <!-- 批量预设密码与统一端口控制栏 -->
         <div v-if="discoveredDevices.length > 0" class="batch-auth-panel">
           <div class="auth-panel-controls">
             <span class="control-label">统一访问凭据：</span>
             <el-input
               v-model="batchUsername"
               placeholder="默认账号 (admin)"
-              style="width: 130px;"
+              style="width: 120px;"
             />
             <el-input
               v-model="batchPassword"
               placeholder="统一访问密码"
               type="password"
               show-password
-              style="width: 170px;"
+              style="width: 150px;"
             />
             <el-button type="primary" plain @click="applyBatchCredentials">
-              一键填充到所有设备
+              一键填充凭据
             </el-button>
             <el-button type="success" :loading="batchTesting" @click="testAllDiscoveredPasswords">
               批量验证密码
             </el-button>
           </div>
+          <div class="auth-panel-controls" style="margin-top: 6px;">
+            <span class="control-label">统一网络端口：</span>
+            <span class="control-sublabel">RTSP:</span>
+            <el-input-number
+              v-model="batchRTSPPort"
+              :min="1"
+              :max="65535"
+              :controls="false"
+              placeholder="如 5552"
+              size="default"
+              style="width: 100px;"
+            />
+            <span class="control-sublabel" style="margin-left: 6px;">HTTP:</span>
+            <el-input-number
+              v-model="batchHTTPPort"
+              :min="1"
+              :max="65535"
+              :controls="false"
+              placeholder="如 8080"
+              size="default"
+              style="width: 100px;"
+            />
+            <el-button type="info" plain @click="applyBatchPortsToDiscovered">
+              一键填充端口到所有设备
+            </el-button>
+          </div>
           <div class="auth-tip">
-            大部分监控摄像头设有访问密码。您可输入统一密码一键填入，也可在下方表格中为个别设备单独修改。
+            系统已自动探测摄像头真实 RTSP 视频流端口 (如 554/5552) 与 HTTP/ONVIF 端口。您可在下方直接微调任意摄像头的端口，或使用上方工具一键批量填充。
           </div>
         </div>
 
         <el-table
           v-if="discoveredDevices.length > 0"
           :data="discoveredDevices"
-          max-height="320"
+          max-height="340"
           @selection-change="handleDiscoveredSelect"
         >
           <el-table-column type="selection" width="45" />
           <el-table-column prop="ip" label="IP 地址" width="125" />
-          <el-table-column prop="subnet" label="所属网段" width="120">
+          <el-table-column prop="subnet" label="所属网段" width="115">
             <template #default="{ row }">
               <el-tag size="small" type="info">{{ row.subnet || '默认网段' }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="brand" label="品牌" width="95" align="center">
+          <el-table-column prop="brand" label="品牌" width="90" align="center">
             <template #default="{ row }">
               <el-tag :type="getBrandTagType(row.brand)" size="small">
                 {{ getBrandLabel(row.brand) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="访问账号" width="110">
+          <el-table-column label="RTSP端口" width="90" align="center">
+            <template #default="{ row }">
+              <el-input-number
+                v-model="row.rtsp_port"
+                :min="1"
+                :max="65535"
+                :controls="false"
+                size="small"
+                style="width: 100%;"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="HTTP端口" width="90" align="center">
+            <template #default="{ row }">
+              <el-input-number
+                v-model="row.http_port"
+                :min="1"
+                :max="65535"
+                :controls="false"
+                size="small"
+                style="width: 100%;"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="访问账号" width="100">
             <template #default="{ row }">
               <el-input v-model="row.username" size="small" placeholder="admin" />
             </template>
           </el-table-column>
-          <el-table-column label="访问密码" width="150">
+          <el-table-column label="访问密码" width="130">
             <template #default="{ row }">
               <el-input
                 v-model="row.password"
@@ -505,7 +562,7 @@
               />
             </template>
           </el-table-column>
-          <el-table-column label="密码状态" width="125" align="center">
+          <el-table-column label="密码状态" width="115" align="center">
             <template #default="{ row }">
               <el-button
                 v-if="!row.auth_status"
@@ -527,7 +584,7 @@
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column prop="model" label="型号/状态" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="model" label="型号/状态" min-width="120" show-overflow-tooltip />
         </el-table>
       </div>
 
@@ -567,6 +624,51 @@
         <el-button @click="batchPasswordVisible = false">取消</el-button>
         <el-button type="primary" :loading="batchPassLoading" @click="confirmBatchPassword">
           确认批量设置
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量修改端口对话框 -->
+    <el-dialog v-model="batchPortVisible" title="批量修改摄像头端口" width="460px">
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px;">
+        <template #title>
+          <span>将为已选中的 <strong>{{ selectedIds.length }}</strong> 台摄像头批量更新端口配置，自动重新计算 RTSP 播放地址并同步流媒体引擎。</span>
+        </template>
+      </el-alert>
+      <el-form label-width="130px">
+        <el-form-item label="修改 RTSP 端口">
+          <div style="display: flex; align-items: center; gap: 10px; width: 100%;">
+            <el-switch v-model="batchPortForm.updateRTSP" />
+            <el-input-number
+              v-model="batchPortForm.rtsp_port"
+              :min="1"
+              :max="65535"
+              :controls="false"
+              :disabled="!batchPortForm.updateRTSP"
+              placeholder="如 554 或 5552"
+              style="width: 140px;"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item label="修改 HTTP/ONVIF 端口">
+          <div style="display: flex; align-items: center; gap: 10px; width: 100%;">
+            <el-switch v-model="batchPortForm.updateHTTP" />
+            <el-input-number
+              v-model="batchPortForm.http_port"
+              :min="1"
+              :max="65535"
+              :controls="false"
+              :disabled="!batchPortForm.updateHTTP"
+              placeholder="如 80 或 8080"
+              style="width: 140px;"
+            />
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchPortVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchPortLoading" @click="confirmBatchPort">
+          确认批量更新
         </el-button>
       </template>
     </el-dialog>
@@ -643,6 +745,8 @@ const selectedDiscovered = ref<any[]>([])
 const batchUsername = ref('admin')
 const batchPassword = ref('')
 const batchTesting = ref(false)
+const batchRTSPPort = ref<number | undefined>(undefined)
+const batchHTTPPort = ref<number | undefined>(undefined)
 
 // 批量密码
 const batchPasswordVisible = ref(false)
@@ -650,6 +754,16 @@ const batchPassLoading = ref(false)
 const batchPassForm = ref({
   username: 'admin',
   password: '',
+})
+
+// 批量修改端口
+const batchPortVisible = ref(false)
+const batchPortLoading = ref(false)
+const batchPortForm = ref({
+  updateRTSP: true,
+  rtsp_port: 554,
+  updateHTTP: false,
+  http_port: 80,
 })
 
 // 批量存储
@@ -1061,6 +1175,8 @@ const startScan = async () => {
     if (res.code === 0) {
       discoveredDevices.value = res.data.map((d: any) => ({
         ...d,
+        rtsp_port: d.rtsp_port || d.port || 554,
+        http_port: d.http_port || 80,
         username: batchUsername.value || 'admin',
         password: batchPassword.value || '',
         auth_status: '',
@@ -1097,14 +1213,26 @@ const applyBatchCredentials = () => {
   ElMessage.success(`已为所有 ${discoveredDevices.value.length} 台探测设备填充访问凭据`)
 }
 
+const applyBatchPortsToDiscovered = () => {
+  if (!batchRTSPPort.value && !batchHTTPPort.value) {
+    ElMessage.warning('请至少输入统一 RTSP 端口或 HTTP 端口')
+    return
+  }
+  for (const dev of discoveredDevices.value) {
+    if (batchRTSPPort.value) dev.rtsp_port = batchRTSPPort.value
+    if (batchHTTPPort.value) dev.http_port = batchHTTPPort.value
+  }
+  ElMessage.success(`已为所有 ${discoveredDevices.value.length} 台探测设备填充网络端口`)
+}
+
 const testSingleDiscovered = async (row: any) => {
   row.testing = true
   row.auth_status = ''
   try {
     const res: any = await api.testCamera({
       ip: row.ip,
-      rtsp_port: row.port || 554,
-      http_port: 80,
+      rtsp_port: row.rtsp_port || row.port || 554,
+      http_port: row.http_port || 80,
       username: row.username || 'admin',
       password: row.password || '',
       brand: row.brand || 'hikvision',
@@ -1114,7 +1242,7 @@ const testSingleDiscovered = async (row: any) => {
       if (res.data?.model) {
         row.model = res.data.model
       }
-      ElMessage.success(`${row.ip} 密码验证通过！`)
+      ElMessage.success(`${row.ip} 连通与密码验证通过！`)
     } else {
       row.auth_status = 'failed'
       row.auth_msg = res.message || '密码错误或鉴权失败'
@@ -1144,8 +1272,8 @@ const testAllDiscoveredPasswords = async () => {
     try {
       const res: any = await api.testCamera({
         ip: dev.ip,
-        rtsp_port: dev.port || 554,
-        http_port: 80,
+        rtsp_port: dev.rtsp_port || dev.port || 554,
+        http_port: dev.http_port || 80,
         username: dev.username || 'admin',
         password: dev.password || '',
         brand: dev.brand || 'hikvision',
@@ -1180,8 +1308,8 @@ const importDiscovered = async () => {
         name: `${brandLabel}-${dev.ip.split('.').slice(-2).join('.')}`,
         ip: dev.ip,
         subnet: dev.subnet || '',
-        rtsp_port: dev.port || 554,
-        http_port: 80,
+        rtsp_port: dev.rtsp_port || dev.port || 554,
+        http_port: dev.http_port || 80,
         username: dev.username || 'admin',
         password: dev.password || '',
         brand: dev.brand || 'hikvision',
@@ -1240,6 +1368,48 @@ const confirmBatchPassword = async () => {
     ElMessage.error(e.message)
   } finally {
     batchPassLoading.value = false
+  }
+}
+
+// 批量修改现有摄像头端口
+const openBatchPortDialog = () => {
+  if (selectedIds.value.length === 0) {
+    ElMessage.warning('请先勾选需要修改端口的摄像头')
+    return
+  }
+  batchPortForm.value = {
+    updateRTSP: true,
+    rtsp_port: 554,
+    updateHTTP: false,
+    http_port: 80,
+  }
+  batchPortVisible.value = true
+}
+
+const confirmBatchPort = async () => {
+  if (!batchPortForm.value.updateRTSP && !batchPortForm.value.updateHTTP) {
+    ElMessage.warning('请至少勾选修改 RTSP 端口或 HTTP 端口之一')
+    return
+  }
+  batchPortLoading.value = true
+  try {
+    const payload: any = {}
+    if (batchPortForm.value.updateRTSP && batchPortForm.value.rtsp_port) {
+      payload.rtsp_port = batchPortForm.value.rtsp_port
+    }
+    if (batchPortForm.value.updateHTTP && batchPortForm.value.http_port) {
+      payload.http_port = batchPortForm.value.http_port
+    }
+    const res: any = await api.batchPorts(selectedIds.value, payload)
+    if (res.code === 0) {
+      ElMessage.success(`成功为 ${selectedIds.value.length} 台设备更新端口并刷新流媒体！`)
+      batchPortVisible.value = false
+      loadCameras()
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    batchPortLoading.value = false
   }
 }
 
@@ -1385,6 +1555,21 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 500;
   color: #cbd5e1;
+}
+
+.control-sublabel {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.http-port-tag {
+  font-size: 11px;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  padding: 1px 5px;
+  border-radius: 3px;
+  line-height: 1.2;
 }
 
 .auth-tip {
