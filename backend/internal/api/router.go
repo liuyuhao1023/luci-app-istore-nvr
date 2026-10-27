@@ -46,6 +46,7 @@ func SetupRouter(
 		apiGroup.PUT("/cameras/:id/record", camHandler.ToggleCameraRecord)
 		apiGroup.POST("/cameras/batch/record", camHandler.BatchRecord)
 		apiGroup.POST("/cameras/batch/storage", camHandler.BatchStorage)
+		apiGroup.POST("/cameras/batch/password", camHandler.BatchPassword)
 
 		// 2. 存储管理路由 (含 SMB/CIFS 网络存储)
 		storageHandler := NewStorageHandler(ss)

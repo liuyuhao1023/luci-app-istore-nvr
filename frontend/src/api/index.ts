@@ -51,6 +51,9 @@ export default {
   batchStorage(ids: number[], storageId: number) {
     return api.post('/cameras/batch/storage', { ids, storage_id: storageId })
   },
+  batchPassword(ids: number[], data: { username?: string; password: string }) {
+    return api.post('/cameras/batch/password', { ids, ...data })
+  },
 
   // 2. 存储管理接口 (含 SMB)
   getStorages() {

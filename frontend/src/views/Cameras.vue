@@ -9,6 +9,7 @@
         <el-button :disabled="selectedIds.length === 0" @click="handleBatchRecord(true)">批量录像</el-button>
         <el-button :disabled="selectedIds.length === 0" @click="handleBatchRecord(false)">批量停录</el-button>
         <el-button :disabled="selectedIds.length === 0" @click="openBatchStorageDialog">批量改存储</el-button>
+        <el-button type="warning" plain :disabled="selectedIds.length === 0" @click="openBatchPasswordDialog">批量设密码</el-button>
       </div>
 
       <div class="action-right">
@@ -41,9 +42,12 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="name" label="设备名称" min-width="140">
+        <el-table-column prop="name" label="设备名称" min-width="150">
           <template #default="{ row }">
-            <span class="cam-name">{{ row.name }}</span>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span class="cam-name">{{ row.name }}</span>
+              <el-tag v-if="!row.has_password" type="danger" size="small" style="cursor: pointer;" @click="openSinglePasswordDialog(row)">未设密码</el-tag>
+            </div>
             <div class="cam-sub">{{ row.group || '默认分组' }}</div>
           </template>
         </el-table-column>
@@ -378,7 +382,7 @@
     </el-dialog>
 
     <!-- 跨网段扫描与自动探测对话框 -->
-    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="750px">
+    <el-dialog v-model="scanDialogVisible" title="跨网段摄像头自动发现与扫描" width="880px">
       <div class="scan-panel">
         <el-form label-width="120px">
           <el-form-item label="探测扫描范围">
@@ -436,29 +440,94 @@
 
         <el-divider v-if="discoveredDevices.length > 0">扫描结果 (找到 {{ discoveredDevices.length }} 台设备)</el-divider>
 
+        <!-- 批量预设密码与验证控制栏 -->
+        <div v-if="discoveredDevices.length > 0" class="batch-auth-panel">
+          <div class="auth-panel-controls">
+            <span class="control-label">统一访问凭据：</span>
+            <el-input
+              v-model="batchUsername"
+              placeholder="默认账号 (admin)"
+              style="width: 130px;"
+            />
+            <el-input
+              v-model="batchPassword"
+              placeholder="统一访问密码"
+              type="password"
+              show-password
+              style="width: 170px;"
+            />
+            <el-button type="primary" plain @click="applyBatchCredentials">
+              一键填充到所有设备
+            </el-button>
+            <el-button type="success" :loading="batchTesting" @click="testAllDiscoveredPasswords">
+              批量验证密码
+            </el-button>
+          </div>
+          <div class="auth-tip">
+            大部分监控摄像头设有访问密码。您可输入统一密码一键填入，也可在下方表格中为个别设备单独修改。
+          </div>
+        </div>
+
         <el-table
           v-if="discoveredDevices.length > 0"
           :data="discoveredDevices"
-          max-height="300"
+          max-height="320"
           @selection-change="handleDiscoveredSelect"
         >
           <el-table-column type="selection" width="45" />
-          <el-table-column prop="ip" label="IP 地址" width="135" />
-          <el-table-column prop="subnet" label="所属网段" width="130">
+          <el-table-column prop="ip" label="IP 地址" width="125" />
+          <el-table-column prop="subnet" label="所属网段" width="120">
             <template #default="{ row }">
               <el-tag size="small" type="info">{{ row.subnet || '默认网段' }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="mac" label="MAC 地址" width="145" />
-          <el-table-column prop="brand" label="品牌" width="110" align="center">
+          <el-table-column prop="brand" label="品牌" width="95" align="center">
             <template #default="{ row }">
               <el-tag :type="getBrandTagType(row.brand)" size="small">
                 {{ getBrandLabel(row.brand) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="model" label="型号/描述" min-width="140" show-overflow-tooltip />
-          <el-table-column prop="port" label="端口" width="70" align="center" />
+          <el-table-column label="访问账号" width="110">
+            <template #default="{ row }">
+              <el-input v-model="row.username" size="small" placeholder="admin" />
+            </template>
+          </el-table-column>
+          <el-table-column label="访问密码" width="150">
+            <template #default="{ row }">
+              <el-input
+                v-model="row.password"
+                type="password"
+                show-password
+                size="small"
+                placeholder="请输入密码"
+                @change="row.auth_status = ''"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="密码状态" width="125" align="center">
+            <template #default="{ row }">
+              <el-button
+                v-if="!row.auth_status"
+                size="small"
+                link
+                type="primary"
+                :loading="row.testing"
+                @click="testSingleDiscovered(row)"
+              >
+                测试连通
+              </el-button>
+              <el-tag v-else-if="row.auth_status === 'success'" type="success" size="small">
+                密码正确
+              </el-tag>
+              <el-tooltip v-else-if="row.auth_status === 'failed'" :content="row.auth_msg || '密码错误或无权限'" placement="top">
+                <el-tag type="danger" size="small" style="cursor: pointer;" @click="testSingleDiscovered(row)">
+                  密码错误(重试)
+                </el-tag>
+              </el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column prop="model" label="型号/状态" min-width="130" show-overflow-tooltip />
         </el-table>
       </div>
 
@@ -470,6 +539,34 @@
           @click="importDiscovered"
         >
           一键批量导入选中设备 ({{ selectedDiscovered.length }})
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量设置密码对话框 -->
+    <el-dialog v-model="batchPasswordVisible" title="批量设置摄像头访问密码" width="460px">
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px;">
+        <template #title>
+          <span>将为已选中的 <strong>{{ selectedIds.length }}</strong> 台摄像头批量更新访问账号和密码，并重新建立连接与拉流。</span>
+        </template>
+      </el-alert>
+      <el-form label-width="90px">
+        <el-form-item label="登录账号">
+          <el-input v-model="batchPassForm.username" placeholder="默认为 admin" />
+        </el-form-item>
+        <el-form-item label="访问密码" required>
+          <el-input
+            v-model="batchPassForm.password"
+            type="password"
+            show-password
+            placeholder="请输入摄像头的访问密码"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchPasswordVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchPassLoading" @click="confirmBatchPassword">
+          确认批量设置
         </el-button>
       </template>
     </el-dialog>
@@ -543,6 +640,17 @@ const scanSubnetsInput = ref('192.168.0.0/24\n192.168.1.0/24')
 const scanUseMulticast = ref(true)
 const discoveredDevices = ref<any[]>([])
 const selectedDiscovered = ref<any[]>([])
+const batchUsername = ref('admin')
+const batchPassword = ref('')
+const batchTesting = ref(false)
+
+// 批量密码
+const batchPasswordVisible = ref(false)
+const batchPassLoading = ref(false)
+const batchPassForm = ref({
+  username: 'admin',
+  password: '',
+})
 
 // 批量存储
 const batchStorageVisible = ref(false)
@@ -951,7 +1059,14 @@ const startScan = async () => {
       use_multicast: scanUseMulticast.value,
     })
     if (res.code === 0) {
-      discoveredDevices.value = res.data
+      discoveredDevices.value = res.data.map((d: any) => ({
+        ...d,
+        username: batchUsername.value || 'admin',
+        password: batchPassword.value || '',
+        auth_status: '',
+        auth_msg: '',
+        testing: false,
+      }))
       if (res.data.length === 0) {
         ElMessage.info('未在指定网段中扫描到开放端口的摄像头')
       } else {
@@ -969,6 +1084,93 @@ const handleDiscoveredSelect = (selection: any[]) => {
   selectedDiscovered.value = selection
 }
 
+const applyBatchCredentials = () => {
+  if (!batchPassword.value) {
+    ElMessage.warning('请输入统一密码后再执行应用')
+    return
+  }
+  for (const dev of discoveredDevices.value) {
+    if (batchUsername.value) dev.username = batchUsername.value
+    dev.password = batchPassword.value
+    dev.auth_status = ''
+  }
+  ElMessage.success(`已为所有 ${discoveredDevices.value.length} 台探测设备填充访问凭据`)
+}
+
+const testSingleDiscovered = async (row: any) => {
+  row.testing = true
+  row.auth_status = ''
+  try {
+    const res: any = await api.testCamera({
+      ip: row.ip,
+      rtsp_port: row.port || 554,
+      http_port: 80,
+      username: row.username || 'admin',
+      password: row.password || '',
+      brand: row.brand || 'hikvision',
+    })
+    if (res.code === 0) {
+      row.auth_status = 'success'
+      if (res.data?.model) {
+        row.model = res.data.model
+      }
+      ElMessage.success(`${row.ip} 密码验证通过！`)
+    } else {
+      row.auth_status = 'failed'
+      row.auth_msg = res.message || '密码错误或鉴权失败'
+      ElMessage.warning(`${row.ip} 验证失败: ${row.auth_msg}`)
+    }
+  } catch (e: any) {
+    row.auth_status = 'failed'
+    row.auth_msg = e.message
+    ElMessage.error(`${row.ip} 验证异常: ${e.message}`)
+  } finally {
+    row.testing = false
+  }
+}
+
+const testAllDiscoveredPasswords = async () => {
+  const targetList = selectedDiscovered.value.length > 0 ? selectedDiscovered.value : discoveredDevices.value
+  const toTest = targetList.filter((d: any) => d.password)
+  if (toTest.length === 0) {
+    ElMessage.warning('请先输入密码后再执行验证')
+    return
+  }
+  batchTesting.value = true
+  let successCount = 0
+  let failCount = 0
+  for (const dev of toTest) {
+    dev.testing = true
+    try {
+      const res: any = await api.testCamera({
+        ip: dev.ip,
+        rtsp_port: dev.port || 554,
+        http_port: 80,
+        username: dev.username || 'admin',
+        password: dev.password || '',
+        brand: dev.brand || 'hikvision',
+      })
+      if (res.code === 0) {
+        dev.auth_status = 'success'
+        if (res.data?.model) dev.model = res.data.model
+        successCount++
+      } else {
+        dev.auth_status = 'failed'
+        dev.auth_msg = res.message || '密码错误'
+        failCount++
+      }
+    } catch (e: any) {
+      dev.auth_status = 'failed'
+      dev.auth_msg = e.message
+      failCount++
+    } finally {
+      dev.testing = false
+    }
+  }
+  batchTesting.value = false
+  ElMessage.info(`批量验证完成: ${successCount} 台通过，${failCount} 台失败`)
+}
+
 const importDiscovered = async () => {
   let successCount = 0
   for (const dev of selectedDiscovered.value) {
@@ -980,7 +1182,8 @@ const importDiscovered = async () => {
         subnet: dev.subnet || '',
         rtsp_port: dev.port || 554,
         http_port: 80,
-        username: 'admin',
+        username: dev.username || 'admin',
+        password: dev.password || '',
         brand: dev.brand || 'hikvision',
         model: dev.model || '',
         storage_id: storages.value[0]?.id || 1,
@@ -993,6 +1196,51 @@ const importDiscovered = async () => {
   ElMessage.success(`已成功导入 ${successCount} 台摄像头！`)
   scanDialogVisible.value = false
   loadCameras()
+}
+
+// 批量修改密码
+const openBatchPasswordDialog = () => {
+  if (selectedIds.value.length === 0) {
+    ElMessage.warning('请先勾选需要设置密码的摄像头')
+    return
+  }
+  batchPassForm.value = {
+    username: 'admin',
+    password: '',
+  }
+  batchPasswordVisible.value = true
+}
+
+const openSinglePasswordDialog = (camera: any) => {
+  selectedIds.value = [camera.id]
+  batchPassForm.value = {
+    username: camera.username || 'admin',
+    password: '',
+  }
+  batchPasswordVisible.value = true
+}
+
+const confirmBatchPassword = async () => {
+  if (!batchPassForm.value.password) {
+    ElMessage.warning('请输入访问密码')
+    return
+  }
+  batchPassLoading.value = true
+  try {
+    const res: any = await api.batchPassword(selectedIds.value, {
+      username: batchPassForm.value.username,
+      password: batchPassForm.value.password,
+    })
+    if (res.code === 0) {
+      ElMessage.success(`成功为 ${selectedIds.value.length} 台设备更新密码并同步连接！`)
+      batchPasswordVisible.value = false
+      loadCameras()
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    batchPassLoading.value = false
+  }
 }
 
 onMounted(() => {
@@ -1114,6 +1362,35 @@ onBeforeUnmount(() => {
 .scan-action {
   display: flex;
   justify-content: center;
+}
+
+.batch-auth-panel {
+  background: rgba(30, 41, 59, 0.6);
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-panel-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.control-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #cbd5e1;
+}
+
+.auth-tip {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
 }
 
 /* 真实参数面板样式 */

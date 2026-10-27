@@ -244,3 +244,23 @@ func (h *CameraHandler) BatchStorage(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "批量变更存储位置成功"})
 }
+
+// BatchPassword 批量更新摄像头认证凭据 (统一账号/密码)
+func (h *CameraHandler) BatchPassword(c *gin.Context) {
+	var req struct {
+		IDs      []uint `json:"ids"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.camService.BatchUpdatePassword(req.IDs, req.Username, req.Password); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "批量更新凭据成功并已同步连接"})
+}
