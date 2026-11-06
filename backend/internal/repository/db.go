@@ -42,6 +42,7 @@ func InitDB(dbPath string) (*gorm.DB, error) {
 		&model.SystemConfig{},
 		&model.AlertEvent{},
 		&model.User{},
+		&model.LiveLayoutConfig{},
 	); err != nil {
 		return nil, err
 	}
@@ -100,5 +101,18 @@ func seedDefaultData(db *gorm.DB) {
 		}
 		db.Create(&adminUser)
 		log.Println("[DB] 初始化默认管理员账号完成: admin")
+	}
+
+	// 4. 初始化默认监控布局配置 (默认 2×2 四分屏，空闲窗口待绑定)
+	var layoutCount int64
+	db.Model(&model.LiveLayoutConfig{}).Count(&layoutCount)
+	if layoutCount == 0 {
+		defaultLayout := model.LiveLayoutConfig{
+			ActiveLayout: "2x2",
+			ActiveCount:  4,
+			PresetsJSON:  `{"1x1":[],"2x2":[],"3x3":[],"4x4":[]}`,
+		}
+		db.Create(&defaultLayout)
+		log.Println("[DB] 初始化默认监控布局配置完成: 2×2")
 	}
 }

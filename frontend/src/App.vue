@@ -71,6 +71,13 @@
               <span>网络与本地存储 (SMB)</span>
             </el-menu-item>
           </el-menu-item-group>
+
+          <el-menu-item-group title="系统设置">
+            <el-menu-item index="/settings">
+              <el-icon><Grid /></el-icon>
+              <span>监控画面布局管理</span>
+            </el-menu-item>
+          </el-menu-item-group>
         </el-menu>
       </el-aside>
 

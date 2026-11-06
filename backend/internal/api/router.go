@@ -72,6 +72,13 @@ func SetupRouter(
 		// 5. 系统状态与真实监控指标
 		sysHandler := NewSystemHandler(db, re, se)
 		apiGroup.GET("/system/stats", sysHandler.GetStats)
+
+		// 6. 监控布局与窗口绑定独立持久化配置 (独立于监控预览)
+		layoutHandler := NewLayoutHandler(db)
+		apiGroup.GET("/system/layout", layoutHandler.GetLayout)
+		apiGroup.POST("/system/layout", layoutHandler.SaveLayout)
+		apiGroup.POST("/system/layout/slot", layoutHandler.BindSlot)
+		apiGroup.POST("/system/layout/reset", layoutHandler.ResetLayout)
 	}
 
 	// 托管前端静态资源 (依次检查当前工作目录、可执行文件同级目录、/usr/share/nvr-manager/dist)

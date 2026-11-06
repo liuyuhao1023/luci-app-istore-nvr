@@ -98,4 +98,18 @@ export default {
   getSystemStats() {
     return api.get('/system/stats')
   },
+
+  // 6. 监控布局与窗口绑定独立持久化配置
+  getLayout() {
+    return api.get('/system/layout')
+  },
+  saveLayout(data: any) {
+    return api.post('/system/layout', data)
+  },
+  bindLayoutSlot(data: any) {
+    return api.post('/system/layout/slot', data)
+  },
+  resetLayout() {
+    return api.post('/system/layout/reset')
+  },
 }
