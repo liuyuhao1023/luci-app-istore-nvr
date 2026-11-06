@@ -114,6 +114,12 @@ webrtcAdditionalHosts:
 
 hls: yes
 hlsAddress: :8888
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+hlsMuxerCloseAfter: 60s
 
 rtmp: no
 srt: no

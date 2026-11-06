@@ -261,8 +261,18 @@ const saveSlotState = () => {
   }
 }
 
+// ─── NVR 级播放看门狗 (防卡死、防休眠假死、掉线自愈) ────────
+interface WatchdogItem {
+  lastCurrentTime: number
+  stallCount: number
+  retryCount: number
+}
+const watchdogMap = new Map<number, WatchdogItem>()
+let watchdogTimer: any = null
+
 // ─── 销毁单个 hls 实例 ────────────────────────────────
 const destroyHls = (idx: number) => {
+  watchdogMap.delete(idx)
   const hls = hlsInstances.value[idx]
   if (hls) {
     try {
@@ -308,15 +318,24 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
-        backBufferLength: 30,
-        maxBufferLength: 15,
-        maxMaxBufferLength: 30,
-        liveSyncDurationCount: 2,
-        liveMaxLatencyDurationCount: 5,
-        manifestLoadingTimeOut: 15000,
-        manifestLoadingMaxRetry: 6,
-        levelLoadingTimeOut: 15000,
-        levelLoadingMaxRetry: 6,
+        backBufferLength: 5,            // NVR 级别：只保留 5 秒历史缓冲，杜绝长时间挂机导致的内存爆满与 MSE 溢出卡死
+        maxBufferLength: 6,             // 前向缓冲 6 秒，保持超低延迟与稳定性的最佳平衡
+        maxMaxBufferLength: 10,         // 最大前向缓冲 10 秒
+        maxBufferSize: 30 * 1000 * 1000,// 单路缓冲上限 30MB，防止多路挂机时显存/内存无限增长
+        liveSyncDurationCount: 3,       // 目标延迟保存在 3 个切片左右
+        liveMaxLatencyDurationCount: 6, // 超过 6 个切片立即触发平滑追帧
+        maxLiveSyncPlaybackRate: 1.15,  // 追帧时以 1.15 倍速平滑赶上实时画面，避免卡死或突兀跳跃
+        liveDurationInfinity: true,     // 明确告知为无限时长直播流
+        highBufferWatchdogPeriod: 2,    // 内部缓冲区健康自检周期
+        manifestLoadingTimeOut: 10000,
+        manifestLoadingMaxRetry: 8,
+        manifestLoadingRetryDelay: 1000,
+        levelLoadingTimeOut: 10000,
+        levelLoadingMaxRetry: 8,
+        levelLoadingRetryDelay: 1000,
+        fragLoadingTimeOut: 10000,
+        fragLoadingMaxRetry: 8,
+        fragLoadingRetryDelay: 1000,
       })
 
       hlsInstances.value[idx] = hls
@@ -339,20 +358,42 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         }
       }
 
+      let mediaRecoveryCount = 0
       hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad()
-              break
-            case Hls.ErrorTypes.MEDIA_ERROR:
+        if (!data.fatal) return
+
+        switch (data.type) {
+          case Hls.ErrorTypes.NETWORK_ERROR:
+            console.warn(`[slot ${idx}] 网络中断，执行 startLoad() 自动重连...`, data.details)
+            hls.startLoad()
+            break
+          case Hls.ErrorTypes.MEDIA_ERROR:
+            mediaRecoveryCount++
+            console.warn(`[slot ${idx}] 媒体解码异常 (尝试恢复 ${mediaRecoveryCount}/3):`, data.details)
+            if (mediaRecoveryCount <= 2) {
               hls.recoverMediaError()
-              break
-            default:
-              slotStatus.value[idx] = 'error'
-              destroyHls(idx)
-              break
-          }
+            } else if (mediaRecoveryCount === 3) {
+              hls.swapAudioCodec()
+              hls.recoverMediaError()
+            } else {
+              // 无法软恢复时，延迟 2 秒自愈重建视频流
+              console.warn(`[slot ${idx}] 媒体错误软恢复达上限，2 秒后自动重新载入...`)
+              setTimeout(() => {
+                if (slots.value[idx]?.camera?.id === slot.camera?.id) {
+                  loadSlotStream(slot, idx)
+                }
+              }, 2000)
+            }
+            break
+          default:
+            console.error(`[slot ${idx}] 致命异常，3 秒后自动重试自愈:`, data.details)
+            slotStatus.value[idx] = 'error'
+            setTimeout(() => {
+              if (slots.value[idx]?.camera?.id === slot.camera?.id) {
+                loadSlotStream(slot, idx)
+              }
+            }, 3000)
+            break
         }
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -366,7 +407,13 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         if (video.currentTime > 0) slotStatus.value[idx] = 'playing'
       }
       video.onerror = () => {
+        console.warn(`[slot ${idx}] iOS 原生视频播放错误，3 秒后自愈重试...`)
         slotStatus.value[idx] = 'error'
+        setTimeout(() => {
+          if (slots.value[idx]?.camera?.id === slot.camera?.id) {
+            loadSlotStream(slot, idx)
+          }
+        }, 3000)
       }
     } else {
       ElMessage.error('当前浏览器不支持 HLS 播放，请使用现代浏览器')
@@ -375,6 +422,122 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
   } catch (e: any) {
     console.error(`[slot ${idx}] 加载视频流失败:`, e)
     slotStatus.value[idx] = 'error'
+  }
+}
+
+// ─── 运行播放看门狗 (2.5 秒心跳检测，卡死自动逐级自愈) ────────
+const runPlaybackWatchdog = () => {
+  const count = layoutCount.value
+  for (let i = 0; i < count; i++) {
+    const slot = slots.value[i]
+    if (!slot || !slot.camera) continue
+
+    const video = videoRefs[i]
+    if (!video) continue
+
+    let state = watchdogMap.get(i)
+    if (!state) {
+      state = { lastCurrentTime: -1, stallCount: 0, retryCount: 0 }
+      watchdogMap.set(i, state)
+    }
+
+    // 1. 处于 error 状态的槽位，后台定期尝试自愈拉流（约每 7.5 秒尝试一次）
+    if (slotStatus.value[i] === 'error') {
+      state.retryCount++
+      if (state.retryCount % 3 === 0) {
+        console.warn(`[NVR Watchdog] Slot ${i} 离线中，执行自动重试拉流...`)
+        loadSlotStream(slot, i)
+      }
+      continue
+    }
+
+    if (slotStatus.value[i] !== 'playing') {
+      continue
+    }
+
+    // 2. 检查视频是否因系统节能/切屏而意外 pause
+    if (video.paused && !video.ended) {
+      video.play().catch(() => {})
+    }
+
+    const cur = video.currentTime
+
+    // 3. 画面停滞检测 (currentTime 在心跳周期内无任何推进)
+    if (state.lastCurrentTime >= 0 && Math.abs(cur - state.lastCurrentTime) < 0.05) {
+      state.stallCount++
+
+      // 阶段 1 (卡顿 5 秒)：检查 forward buffer 并跳跃至缓冲边缘 (追帧)
+      if (state.stallCount === 2) {
+        if (video.buffered && video.buffered.length > 0) {
+          const bufEnd = video.buffered.end(video.buffered.length - 1)
+          if (bufEnd - cur > 0.8) {
+            console.warn(`[NVR Watchdog] Slot ${i} 画面停滞在 ${cur.toFixed(2)}s，自动跳跃追赶至 ${bufEnd.toFixed(2)}s`)
+            video.currentTime = Math.max(0, bufEnd - 0.2)
+            video.play().catch(() => {})
+          }
+        }
+      }
+
+      // 阶段 2 (卡顿 10 秒)：触发 Hls 软自愈 (recoverMediaError / startLoad) 或 iOS 原生重载
+      if (state.stallCount === 4) {
+        const hls = hlsInstances.value[i]
+        if (hls) {
+          console.warn(`[NVR Watchdog] Slot ${i} 停滞达 10 秒，触发 HLS 软恢复与重载...`)
+          try {
+            hls.recoverMediaError()
+            hls.startLoad()
+            video.play().catch(() => {})
+          } catch (_) {}
+        } else if (video.canPlayType('application/vnd.apple.mpegurl') && slot.hlsUrl) {
+          const sep = slot.hlsUrl.includes('?') ? '&' : '?'
+          video.src = `${slot.hlsUrl}${sep}_t=${Date.now()}`
+          video.load()
+          video.play().catch(() => {})
+        }
+      }
+
+      // 阶段 3 (卡顿 15 秒)：彻底无缝自愈重构该视频流
+      if (state.stallCount >= 6) {
+        console.warn(`[NVR Watchdog] Slot ${i} 严重卡死(停滞超 15 秒)，执行无缝自愈重新拉流...`)
+        state.stallCount = 0
+        state.lastCurrentTime = -1
+        loadSlotStream(slot, i)
+      }
+    } else {
+      // 画面正常播放推进
+      state.lastCurrentTime = cur
+      state.stallCount = 0
+      state.retryCount = 0
+    }
+  }
+}
+
+// 页面可见性恢复处理 (手机切回/解锁屏/电脑换标签)
+const handleVisibilityChange = () => {
+  if (document.hidden) return
+  console.log('[NVR Live] 页面恢复可见，检查并唤醒所有画面流...')
+  const count = layoutCount.value
+  for (let i = 0; i < count; i++) {
+    const slot = slots.value[i]
+    const video = videoRefs[i]
+    if (!slot?.camera || !video) continue
+
+    if (video.paused) {
+      video.play().catch(() => {})
+    }
+
+    if (video.buffered && video.buffered.length > 0) {
+      const bufEnd = video.buffered.end(video.buffered.length - 1)
+      if (bufEnd - video.currentTime > 2.0) {
+        video.currentTime = Math.max(0, bufEnd - 0.2)
+      }
+    }
+
+    const state = watchdogMap.get(i)
+    if (state) {
+      state.lastCurrentTime = -1
+      state.stallCount = 0
+    }
   }
 }
 
@@ -691,6 +854,10 @@ document.addEventListener('webkitfullscreenchange', handleNativeFullScreenChange
 // ─── 初始化 ───────────────────────────────────────────
 onMounted(async () => {
   window.addEventListener('resize', updateIsMobile)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+
+  // 启动 NVR 级心跳看门狗定时器 (每 2.5 秒自检并自愈卡死)
+  watchdogTimer = setInterval(runPlaybackWatchdog, 2500)
 
   try {
     const res: any = await api.getCameras()
@@ -755,7 +922,13 @@ onMounted(async () => {
 
 // ─── 销毁 ─────────────────────────────────────────────
 onBeforeUnmount(() => {
+  if (watchdogTimer) {
+    clearInterval(watchdogTimer)
+    watchdogTimer = null
+  }
+  watchdogMap.clear()
   window.removeEventListener('resize', updateIsMobile)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('fullscreenchange', handleNativeFullScreenChange)
   document.removeEventListener('webkitfullscreenchange', handleNativeFullScreenChange)
   Object.keys(hlsInstances.value).forEach((k) => destroyHls(Number(k)))
