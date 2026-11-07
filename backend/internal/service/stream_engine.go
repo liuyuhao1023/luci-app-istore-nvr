@@ -114,12 +114,13 @@ webrtcAdditionalHosts:
 
 hls: yes
 hlsAddress: :8888
+hlsAlwaysRemux: yes
 hlsVariant: lowLatency
 hlsSegmentCount: 7
 hlsSegmentDuration: 1s
 hlsPartDuration: 200ms
 hlsSegmentMaxSize: 50M
-hlsMuxerCloseAfter: 60s
+hlsMuxerCloseAfter: 0s
 
 rtmp: no
 srt: no
@@ -239,7 +240,7 @@ func (e *StreamEngine) registerPathToMediaMTX(pathName, rtspSource string) error
 
 	config := MediaMTXPathConfig{
 		Source:         rtspSource,
-		SourceOnDemand: true,
+		SourceOnDemand: false, // 核心优化：iStoreOS 常驻后台拉流！MediaMTX 24小时保持 RTSP 连通，杜绝首屏打开时按需拉流握手延迟与 404
 		RTSPTransport:  "tcp",
 		RTSPAnyPort:    true,
 	}

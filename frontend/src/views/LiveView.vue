@@ -399,6 +399,7 @@ interface WatchdogItem {
   lastCurrentTime: number
   stallCount: number
   retryCount: number
+  loadingTicks: number
 }
 const watchdogMap = new Map<number, WatchdogItem>()
 let watchdogTimer: any = null
@@ -461,13 +462,13 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         liveDurationInfinity: true,     // 无限时长直播
         highBufferWatchdogPeriod: 2,    // 缓冲区健康自检
         manifestLoadingTimeOut: 10000,
-        manifestLoadingMaxRetry: 8,
+        manifestLoadingMaxRetry: 10,
         manifestLoadingRetryDelay: 1000,
         levelLoadingTimeOut: 10000,
-        levelLoadingMaxRetry: 8,
+        levelLoadingMaxRetry: 10,
         levelLoadingRetryDelay: 1000,
         fragLoadingTimeOut: 10000,
-        fragLoadingMaxRetry: 8,
+        fragLoadingMaxRetry: 10,
         fragLoadingRetryDelay: 1000,
       })
 
@@ -497,8 +498,20 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
 
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
-            console.warn(`[slot ${idx}] 网络中断，执行 startLoad() 自动重连...`, data.details)
-            hls.startLoad()
+            console.warn(`[slot ${idx}] 网络中断，尝试自动重连...`, data.details)
+            if (
+              data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+              data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
+            ) {
+              setTimeout(() => {
+                if (hlsInstances.value[idx] === hls) {
+                  hls.loadSource(hlsUrl)
+                  hls.startLoad()
+                }
+              }, 1200)
+            } else {
+              hls.startLoad()
+            }
             break
           case Hls.ErrorTypes.MEDIA_ERROR:
             mediaRecoveryCount++
@@ -569,17 +582,31 @@ const runPlaybackWatchdog = () => {
 
     let state = watchdogMap.get(i)
     if (!state) {
-      state = { lastCurrentTime: -1, stallCount: 0, retryCount: 0 }
+      state = { lastCurrentTime: -1, stallCount: 0, retryCount: 0, loadingTicks: 0 }
       watchdogMap.set(i, state)
     }
 
+    // 1. 处于 error 状态的槽位，后台定期尝试自愈拉流（约每 5 秒重试一次）
     if (slotStatus.value[i] === 'error') {
       state.retryCount++
-      if (state.retryCount % 3 === 0) {
+      if (state.retryCount % 2 === 0) {
         console.warn(`[NVR Watchdog] Slot ${i} 离线中，执行自动重试拉流...`)
         loadSlotStream(slot, i)
       }
       continue
+    }
+
+    // 2. 长时间停留在 loading/init 状态的槽位自愈（超过 6 秒未启动自动重新触发拉流）
+    if (slotStatus.value[i] === 'loading' || slotStatus.value[i] === 'init') {
+      state.loadingTicks = (state.loadingTicks || 0) + 1
+      if (state.loadingTicks >= 3) {
+        console.warn(`[NVR Watchdog] Slot ${i} 加载超时(已达 7.5 秒)，自动重建拉流...`)
+        state.loadingTicks = 0
+        loadSlotStream(slot, i)
+      }
+      continue
+    } else {
+      state.loadingTicks = 0
     }
 
     if (slotStatus.value[i] !== 'playing') {
