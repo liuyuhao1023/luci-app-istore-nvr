@@ -110,7 +110,7 @@ func seedDefaultData(db *gorm.DB) {
 		defaultLayout := model.LiveLayoutConfig{
 			ActiveLayout: "2x2",
 			ActiveCount:  4,
-			PresetsJSON:  `{"1x1":[],"2x2":[],"3x3":[],"4x4":[]}`,
+			PresetsJSON:  `{"1x1":[],"2x2":[],"3x3":[],"4x4":[],"5x5":[],"6x6":[],"8x8":[]}`,
 		}
 		db.Create(&defaultLayout)
 		log.Println("[DB] 初始化默认监控布局配置完成: 2×2")

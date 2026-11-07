@@ -97,6 +97,7 @@ func (e *StreamEngine) ensureMediaMTX() {
 	// 生成基础配置 (开启 API, WebRTC, HLS, RTSP)
 	confContent := fmt.Sprintf(`logLevel: info
 logDestinations: [stdout]
+writeQueueSize: 2048
 
 api: yes
 apiAddress: 127.0.0.1:9997

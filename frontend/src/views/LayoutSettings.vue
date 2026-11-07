@@ -79,6 +79,14 @@
               <el-icon><Plus /></el-icon>
               <span>顺序填入可用摄像头</span>
             </el-button>
+            <el-button size="small" type="success" plain @click="setAllSlotsStreamType('sub')">
+              <el-icon><Operation /></el-icon>
+              <span>全设为子码流(流畅推荐)</span>
+            </el-button>
+            <el-button size="small" type="warning" plain @click="setAllSlotsStreamType('main')">
+              <el-icon><VideoCamera /></el-icon>
+              <span>全设为主码流(超清)</span>
+            </el-button>
             <el-button size="small" type="danger" plain @click="clearAllSlotsInCurrentLayout">
               <el-icon><Delete /></el-icon>
               <span>清空当前布局绑定</span>
@@ -86,13 +94,13 @@
           </div>
         </div>
 
-        <!-- 窗口网格映射展示 -->
+        <!-- 窗口网格映射展示 (支持 64 路高密矩阵卡片) -->
         <div class="slots-grid" :style="gridStyle">
           <div
             v-for="(slot, idx) in currentSlots"
             :key="`slot-box-${idx}`"
             class="slot-card"
-            :class="{ bound: !!slot.camera_id }"
+            :class="{ bound: !!slot.camera_id, dense: currentCount >= 25 }"
           >
             <div class="slot-card-header">
               <span class="slot-index-tag">窗口 #{{ idx + 1 }}</span>
@@ -267,6 +275,9 @@ const layoutOptions = [
   { key: '2x2', name: '四分屏 (2×2)', count: 4 },
   { key: '3x3', name: '九分屏 (3×3)', count: 9 },
   { key: '4x4', name: '十六分屏 (4×4)', count: 16 },
+  { key: '5x5', name: '二十五分屏 (5×5)', count: 25 },
+  { key: '6x6', name: '三十六分屏 (6×6)', count: 36 },
+  { key: '8x8', name: '六十四分屏 (8×8)', count: 64 },
 ]
 
 const loading = ref(false)
@@ -277,12 +288,15 @@ const cameras = ref<any[]>([])
 const currentLayoutKey = ref<string>('2x2')
 const currentCount = ref<number>(4)
 
-// 数据库持久化的各布局独立预设 map[layoutKey] -> SlotConfig[]
+// 数据库持久化的各布局独立预设 map[layoutKey] -> SlotConfig[] (支持最多 64 路独立记忆)
 const presetsMap = ref<Record<string, SlotConfig[]>>({
   '1x1': [],
   '2x2': [],
   '3x3': [],
   '4x4': [],
+  '5x5': [],
+  '6x6': [],
+  '8x8': [],
 })
 
 // 摄像头选择弹窗状态
@@ -310,8 +324,8 @@ const gridStyle = computed(() => {
   const cols = Math.ceil(Math.sqrt(count))
   return {
     display: 'grid',
-    gridTemplateColumns: `repeat(${cols}, 1fr)`,
-    gap: '12px',
+    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+    gap: count >= 25 ? '8px' : '12px',
   }
 })
 
@@ -464,21 +478,35 @@ const handleStreamTypeChange = (slotIdx: number, type: string) => {
   }
 }
 
-// 一键顺序分配可用摄像头
+// 一键全设为子码流或主码流
+const setAllSlotsStreamType = (type: 'main' | 'sub') => {
+  const slots = currentSlots.value
+  let count = 0
+  slots.forEach((s) => {
+    if (s.camera_id) {
+      s.stream_type = type
+      count++
+    }
+  })
+  ElMessage.success(`已将当前已绑定的 ${count} 个窗口统一设置为: ${type === 'main' ? '超清主码流' : '流畅子码流'}`)
+}
+
+// 一键顺序分配可用摄像头 (若分屏 > 4 则默认智能分配低码率子码流，杜绝 64 路卡死)
 const autoAssignAvailableCameras = () => {
   const slots = currentSlots.value
   const availableCams = [...cameras.value]
   let assignedCount = 0
+  const isMultiGrid = currentCount.value > 4
 
   slots.forEach((s, idx) => {
     if (availableCams[idx]) {
       s.camera_id = availableCams[idx].id
-      s.stream_type = 'main'
+      s.stream_type = isMultiGrid ? 'sub' : 'main'
       assignedCount++
     }
   })
 
-  ElMessage.success(`已自动顺序分配 ${assignedCount} 路摄像头`)
+  ElMessage.success(`已自动顺序分配 ${assignedCount} 路摄像头${isMultiGrid ? ' (已自动设为子码流以保障多画面流畅)' : ''}`)
 }
 
 // 清空当前布局绑定
@@ -729,6 +757,24 @@ onMounted(() => {
   grid-template-rows: repeat(4, 1fr);
 }
 
+.grid-5x5 {
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  gap: 2px;
+}
+
+.grid-6x6 {
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+  gap: 2px;
+}
+
+.grid-8x8 {
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  gap: 1px;
+}
+
 .mini-cell {
   background: #475569;
   border-radius: 2px;
@@ -785,6 +831,43 @@ onMounted(() => {
   flex-direction: column;
   min-height: 180px;
   transition: border-color 0.2s;
+}
+
+.slot-card.dense {
+  min-height: 120px;
+}
+
+.slot-card.dense .slot-card-header {
+  padding: 4px 8px;
+}
+
+.slot-card.dense .slot-index-tag {
+  font-size: 11px;
+}
+
+.slot-card.dense .slot-card-body {
+  padding: 8px;
+}
+
+.slot-card.dense .empty-icon-wrap {
+  width: 32px;
+  height: 32px;
+}
+
+.slot-card.dense .empty-label {
+  font-size: 11px;
+}
+
+.slot-card.dense .cam-name {
+  font-size: 12px;
+}
+
+.slot-card.dense .cam-ip {
+  font-size: 11px;
+}
+
+.slot-card.dense .cam-meta-row {
+  display: none;
 }
 
 .slot-card.bound {

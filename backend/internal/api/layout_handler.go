@@ -40,6 +40,9 @@ func (h *LayoutHandler) GetLayout(c *gin.Context) {
 			"2x2": {},
 			"3x3": {},
 			"4x4": {},
+			"5x5": {},
+			"6x6": {},
+			"8x8": {},
 		}
 	}
 
@@ -75,6 +78,12 @@ func (h *LayoutHandler) SaveLayout(c *gin.Context) {
 			req.ActiveCount = 9
 		case "4x4":
 			req.ActiveCount = 16
+		case "5x5":
+			req.ActiveCount = 25
+		case "6x6":
+			req.ActiveCount = 36
+		case "8x8":
+			req.ActiveCount = 64
 		default:
 			req.ActiveCount = 4
 		}
@@ -197,7 +206,7 @@ func (h *LayoutHandler) ResetLayout(c *gin.Context) {
 	if err := h.db.First(&conf).Error; err == nil {
 		conf.ActiveLayout = "2x2"
 		conf.ActiveCount = 4
-		conf.PresetsJSON = `{"1x1":[],"2x2":[],"3x3":[],"4x4":[]}`
+		conf.PresetsJSON = `{"1x1":[],"2x2":[],"3x3":[],"4x4":[],"5x5":[],"6x6":[],"8x8":[]}`
 		conf.UpdatedAt = time.Now()
 		_ = h.db.Save(&conf).Error
 	}

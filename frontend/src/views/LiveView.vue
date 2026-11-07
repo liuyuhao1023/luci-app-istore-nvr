@@ -59,7 +59,7 @@
           v-for="(slot, idx) in slots"
           :key="`slot-${idx}`"
           class="grid-cell"
-          :class="{ selected: activeSlotIndex === idx, 'is-empty': !slot.camera }"
+          :class="{ selected: activeSlotIndex === idx, 'is-empty': !slot.camera, dense: layoutCount >= 25 }"
           :ref="el => setSlotRef(el as HTMLElement | null, idx)"
           @click="activeSlotIndex = idx"
         >
@@ -274,6 +274,9 @@ const currentLayoutName = computed(() => {
     '2x2': '四分屏 (2×2)',
     '3x3': '九分屏 (3×3)',
     '4x4': '十六分屏 (4×4)',
+    '5x5': '二十五分屏 (5×5)',
+    '6x6': '三十六分屏 (6×6)',
+    '8x8': '六十四分屏 (8×8)',
   }
   return map[activeLayoutKey.value] || `${layoutCount.value} 画面`
 })
@@ -701,25 +704,25 @@ const retrySlot = (idx: number) => {
   }
 }
 
-// ─── 布局样式 ─────────────────────────────────────────
+// ─── 布局样式 (支持 1 到 64 路自适应矩阵) ──────────────
 const gridStyle = computed(() => {
   const count = layoutCount.value
   if (isMobile.value) {
-    const mobileCols = count === 1 ? 1 : 2
+    const mobileCols = count === 1 ? 1 : (count <= 4 ? 2 : (count <= 16 ? 3 : 4))
     return {
       display: 'grid',
-      gridTemplateColumns: `repeat(${mobileCols}, 1fr)`,
+      gridTemplateColumns: `repeat(${mobileCols}, minmax(0, 1fr))`,
       gridAutoRows: 'max-content',
       alignContent: 'start',
-      gap: '4px',
+      gap: count >= 25 ? '2px' : '4px',
     }
   }
   const cols = Math.ceil(Math.sqrt(count))
   return {
     display: 'grid',
-    gridTemplateColumns: `repeat(${cols}, 1fr)`,
-    gridTemplateRows: `repeat(${cols}, 1fr)`,
-    gap: '4px',
+    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${cols}, minmax(0, 1fr))`,
+    gap: count >= 25 ? '2px' : '3px',
   }
 })
 
@@ -740,12 +743,13 @@ const toggleStreamType = (slot: Slot, idx: number) => {
 
 // ─── 刷新全部流 ───────────────────────────────────────
 const refreshAllStreams = () => {
+  const stagger = layoutCount.value >= 25 ? 50 : 100
   slots.value.forEach((s, i) => {
     if (s.camera) {
-      setTimeout(() => loadSlotStream(s, i), i * 150)
+      setTimeout(() => loadSlotStream(s, i), i * stagger)
     }
   })
-  ElMessage.success('正在刷新所有监控视频流...')
+  ElMessage.success(`正在刷新所有 ${layoutCount.value} 路监控视频流...`)
 }
 
 // ─── 全屏控制器 (兼容 iOS Safari / iPhone / iPad / Android / PC) ───
@@ -794,10 +798,20 @@ const toggleFullScreen = async () => {
   isPseudoFullScreen.value = true
 }
 
-// 单路画面全屏
+let elevatedSlotIdx = -1
+
+// 单路画面全屏 (智能切换超清主码流)
 const toggleSlotFullScreen = (idx: number) => {
   const video = videoRefs[idx]
   const slotEl = slotRefs.value[idx]
+  const slot = slots.value[idx]
+
+  // 若处于多路监控网格(>4路)且当前槽位使用的是低码率子码流，放大全屏时自动升为主码流
+  if (slot && layoutCount.value > 4 && slot.streamType === 'sub') {
+    elevatedSlotIdx = idx
+    slot.streamType = 'main'
+    loadSlotStream(slot, idx)
+  }
 
   if (video && typeof (video as any).webkitEnterFullscreen === 'function') {
     try {
@@ -832,10 +846,19 @@ const toggleSlotFullScreen = (idx: number) => {
   }
 }
 
-// 退出所有形式的全屏
+// 退出所有形式的全屏 (自动切回子码流，节省 64 路并发带宽与显存)
 const exitAllFullScreen = () => {
   isFullScreen.value = false
   isPseudoFullScreen.value = false
+
+  if (elevatedSlotIdx >= 0) {
+    const s = slots.value[elevatedSlotIdx]
+    if (s && layoutCount.value > 4) {
+      s.streamType = 'sub'
+      loadSlotStream(s, elevatedSlotIdx)
+    }
+    elevatedSlotIdx = -1
+  }
 
   const exitFn = document.exitFullscreen ||
     (document as any).webkitExitFullscreen ||
@@ -933,10 +956,11 @@ onMounted(async () => {
     slots.value = newSlots
     slotStatus.value = newStatus
 
-    // 逐路间隔平滑拉流
+    // 逐路间隔平滑拉流，对于 25/36/64 路高密度墙采用毫秒级自适应错峰，杜绝网络与解码并发拥塞
+    const staggerDelay = count >= 25 ? 60 : (count > 4 ? 100 : 150)
     newSlots.forEach((s, i) => {
       if (s.camera) {
-        setTimeout(() => loadSlotStream(s, i), i * 200)
+        setTimeout(() => loadSlotStream(s, i), i * staggerDelay)
       }
     })
   } catch (e: any) {
@@ -1252,6 +1276,41 @@ onBeforeUnmount(() => {
 
 .load-cam-btn {
   padding: 6px 16px;
+}
+
+/* 25 / 36 / 64 路高密矩阵监视墙专属精简样式 */
+.grid-cell.dense .cell-header {
+  height: 22px;
+  padding: 0 4px;
+}
+
+.grid-cell.dense .cell-title {
+  font-size: 11px;
+}
+
+.grid-cell.dense .rec-badge {
+  display: none;
+}
+
+.grid-cell.dense .stream-tag {
+  font-size: 10px;
+  height: 18px;
+  line-height: 16px;
+  padding: 0 4px;
+}
+
+.grid-cell.dense .empty-icon-circle {
+  width: 32px;
+  height: 32px;
+}
+
+.grid-cell.dense .empty-title {
+  display: none;
+}
+
+.grid-cell.dense .load-cam-btn {
+  padding: 2px 6px;
+  font-size: 11px;
 }
 
 /* 弹窗样式 */

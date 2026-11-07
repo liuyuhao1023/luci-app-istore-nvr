@@ -29,6 +29,9 @@ func main() {
 	log.Println("  OpenWrt 网络视频监控管理系统 (NVR 摄像头管理) v1.0 ")
 	log.Println("==================================================")
 
+	// 0. 提升系统最大文件句柄限制至 65535，满足 64 路并发监控网络连接
+	setMaxFDLimit()
+
 	// 1. 确定安全的数据库落盘路径 (绝对禁止在软路由 /overlay 上持续写库)
 	dbPath := *dbFlag
 	if dbPath == "" {
