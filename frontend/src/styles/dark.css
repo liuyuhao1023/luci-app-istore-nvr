@@ -20,6 +20,30 @@
   --accent-color: #3b82f6;
   --rec-red: #ef4444;
   --online-green: #10b981;
+
+  /* 监控预览与画面管理专用主题变量 (浅色模式) */
+  --monitor-wall-bg: #e2e8f0;
+  --monitor-toolbar-bg: #ffffff;
+  --monitor-toolbar-border: #cbd5e1;
+  --monitor-cell-bg: #ffffff;
+  --monitor-cell-border: #cbd5e1;
+  --monitor-cell-header-bg: #f8fafc;
+  --monitor-cell-header-border: #e2e8f0;
+  --monitor-cell-title-color: #1e293b;
+  --monitor-empty-cell-bg: #f8fafc;
+  --monitor-empty-cell-border: #94a3b8;
+  --monitor-placeholder-bg: rgba(241, 245, 249, 0.9);
+  --monitor-placeholder-hover-bg: rgba(59, 130, 246, 0.08);
+  --monitor-empty-icon-bg: #e2e8f0;
+  --monitor-empty-icon-color: #475569;
+  --monitor-empty-title-color: #334155;
+  --monitor-overlay-bg: rgba(255, 255, 255, 0.88);
+  --monitor-overlay-text: #1e293b;
+  --monitor-offline-bg: #f1f5f9;
+  --monitor-offline-title: #1e293b;
+  --monitor-offline-subtitle: #64748b;
+  --monitor-offline-icon-bg: #e2e8f0;
+  --monitor-offline-icon-border: #cbd5e1;
 }
 
 html.dark {
@@ -43,6 +67,30 @@ html.dark {
   --accent-color: #3b82f6;
   --rec-red: #ef4444;
   --online-green: #10b981;
+
+  /* 监控预览与画面管理专用主题变量 (深色模式) */
+  --monitor-wall-bg: #080c14;
+  --monitor-toolbar-bg: #111827;
+  --monitor-toolbar-border: #1e293b;
+  --monitor-cell-bg: #020617;
+  --monitor-cell-border: #1e293b;
+  --monitor-cell-header-bg: rgba(15, 23, 42, 0.95);
+  --monitor-cell-header-border: #1e293b;
+  --monitor-cell-title-color: #e2e8f0;
+  --monitor-empty-cell-bg: #090e1a;
+  --monitor-empty-cell-border: #1e293b;
+  --monitor-placeholder-bg: rgba(15, 23, 42, 0.4);
+  --monitor-placeholder-hover-bg: rgba(59, 130, 246, 0.08);
+  --monitor-empty-icon-bg: #1e293b;
+  --monitor-empty-icon-color: #94a3b8;
+  --monitor-empty-title-color: #94a3b8;
+  --monitor-overlay-bg: rgba(11, 17, 32, 0.88);
+  --monitor-overlay-text: #94a3b8;
+  --monitor-offline-bg: radial-gradient(circle at center, #111827 0%, #030712 100%);
+  --monitor-offline-title: #cbd5e1;
+  --monitor-offline-subtitle: #64748b;
+  --monitor-offline-icon-bg: rgba(30, 41, 59, 0.75);
+  --monitor-offline-icon-border: rgba(71, 85, 105, 0.4);
 }
 
 body {

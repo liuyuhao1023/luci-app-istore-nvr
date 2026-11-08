@@ -142,6 +142,9 @@ export default {
   bindLayoutSlot(data: any) {
     return api.post('/system/layout/slot', data)
   },
+  setLayoutFitMode(fitMode: 'contain' | 'cover') {
+    return api.post('/system/layout/fit-mode', { fit_mode: fitMode })
+  },
   resetLayout() {
     return api.post('/system/layout/reset')
   },

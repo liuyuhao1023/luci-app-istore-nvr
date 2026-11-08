@@ -1,6 +1,6 @@
 <template>
   <div class="live-layout">
-    <!-- 顶部操作栏 (仅保留监控查看与状态指示，移除布局编辑工具) -->
+    <!-- 顶部操作栏 (仅保留监控查看与状态指示，严格与布局编辑分离) -->
     <div class="live-toolbar">
       <div class="toolbar-left">
         <span class="toolbar-title">实时视频监控中心</span>
@@ -13,6 +13,21 @@
       </div>
 
       <div class="toolbar-right">
+        <!-- 画面填充模式切换：等比留黑边 vs 裁剪填满 -->
+        <div class="fit-mode-wrapper">
+          <span class="fit-mode-label">画面比例：</span>
+          <el-radio-group v-model="fitMode" size="small" @change="handleFitModeChange">
+            <el-radio-button value="contain" title="等比适应：保持真实比例无变形无裁剪，留黑边">
+              等比适应
+            </el-radio-button>
+            <el-radio-button value="cover" title="裁切填满：100%铺满窗口无黑边">
+              裁切填满
+            </el-radio-button>
+          </el-radio-group>
+        </div>
+
+        <el-divider direction="vertical" class="toolbar-divider" />
+
         <!-- 前往独立布局设置页面入口 -->
         <el-button size="small" type="primary" plain @click="$router.push('/settings')">
           <el-icon><Setting /></el-icon>
@@ -53,13 +68,29 @@
         <span>退出全屏</span>
       </button>
 
-      <!-- 视频画面宫格 (纯净监视墙) -->
-      <div class="grid-container" :style="gridStyle">
+      <!-- 视频画面宫格 (纯净监视墙：支持标准 Grid 均分与自定义 12x12 绝对坐标布局) -->
+      <div
+        class="grid-container"
+        :class="{ 'is-custom-mode': isCustomLayout }"
+        :style="isCustomLayout ? { position: 'relative', width: '100%', height: '100%', padding: '2px', boxSizing: 'border-box' } : gridStyle"
+      >
         <div
           v-for="(slot, idx) in slots"
-          :key="`slot-${idx}`"
+          :key="slot.id || `slot-${idx}`"
           class="grid-cell"
-          :class="{ selected: activeSlotIndex === idx, 'is-empty': !slot.camera, dense: layoutCount >= 25 }"
+          :class="{
+            selected: activeSlotIndex === idx,
+            'is-empty': !slot.camera,
+            dense: layoutCount >= 25,
+            'is-custom-slot': isCustomLayout
+          }"
+          :style="isCustomLayout ? {
+            position: 'absolute',
+            left: `calc(${((slot.x || 0) / 12) * 100}% + 2px)`,
+            top: `calc(${((slot.y || 0) / 12) * 100}% + 2px)`,
+            width: `calc(${((slot.w || 4) / 12) * 100}% - 4px)`,
+            height: `calc(${((slot.h || 4) / 12) * 100}% - 4px)`
+          } : {}"
           :ref="el => setSlotRef(el as HTMLElement | null, idx)"
           @click="activeSlotIndex = idx"
         >
@@ -107,6 +138,7 @@
               <video
                 :ref="el => setVideoRef(el as HTMLVideoElement | null, idx)"
                 class="video-player"
+                :style="{ objectFit: fitMode }"
                 autoplay
                 muted
                 playsinline
@@ -125,7 +157,7 @@
               <!-- 设备离线状态层 (离线时直接展示，杜绝无限连接转圈) -->
               <div v-if="slotStatus[idx] === 'offline'" class="video-offline">
                 <div class="offline-icon-circle">
-                  <el-icon :size="layoutCount >= 25 ? 20 : 36" color="#94a3b8"><VideoCameraFilled /></el-icon>
+                  <el-icon :size="layoutCount >= 25 ? 20 : 36"><VideoCameraFilled /></el-icon>
                 </div>
                 <div class="offline-text-group">
                   <span class="offline-title">设备离线</span>
@@ -158,7 +190,7 @@
             <!-- 2. 空白监控窗口：居中摄像头图标及「加载摄像头」入口 -->
             <div v-else class="cell-placeholder" @click="openCameraPicker(idx)">
               <div class="empty-icon-circle">
-                <el-icon :size="36" color="#64748b"><VideoCamera /></el-icon>
+                <el-icon :size="36"><VideoCamera /></el-icon>
               </div>
               <span class="empty-title">当前窗口未配置画面</span>
               <el-button size="small" type="primary" class="load-cam-btn" @click.stop="openCameraPicker(idx)">
@@ -268,9 +300,14 @@ import api from '../api'
 
 // ─── 类型定义 ───────────────────────────────────────
 interface Slot {
+  id?: string
   camera: any | null
   streamType: 'main' | 'sub'
   hlsUrl?: string
+  x?: number
+  y?: number
+  w?: number
+  h?: number
 }
 
 type SlotStatusType = 'init' | 'loading' | 'playing' | 'error' | 'offline'
@@ -278,6 +315,7 @@ type SlotStatusType = 'init' | 'loading' | 'playing' | 'error' | 'offline'
 // ─── 状态 ────────────────────────────────────────────
 const cameras = ref<any[]>([])
 const slots = ref<Slot[]>([])
+const customLayouts = ref<any[]>([])
 const slotStatus = ref<Record<number, SlotStatusType>>({})
 const activeSlotIndex = ref<number>(0)
 const testingSlotIdx = ref<number | null>(null)
@@ -286,6 +324,7 @@ const isPseudoFullScreen = ref(false)
 const fullScreenTarget = ref<HTMLElement | null>(null)
 const slotRefs = ref<Record<number, HTMLElement | null>>({})
 const isMobile = ref(window.innerWidth <= 768)
+const fitMode = ref<'contain' | 'cover'>('contain')
 
 const updateIsMobile = () => {
   isMobile.value = window.innerWidth <= 768
@@ -295,7 +334,15 @@ const updateIsMobile = () => {
 const activeLayoutKey = ref<string>('2x2')
 const layoutCount = ref<number>(4)
 
+const isCustomLayout = computed(() => {
+  return activeLayoutKey.value.startsWith('custom_')
+})
+
 const currentLayoutName = computed(() => {
+  if (isCustomLayout.value) {
+    const cl = customLayouts.value.find((c) => c.id === activeLayoutKey.value)
+    return cl ? cl.name : `自定义布局 (${layoutCount.value} 画面)`
+  }
   const map: Record<string, string> = {
     '1x1': '单画面 (1×1)',
     '2x2': '四分屏 (2×2)',
@@ -339,6 +386,17 @@ const setVideoRef = (el: HTMLVideoElement | null, idx: number) => {
     el.addEventListener('webkitendfullscreen', () => {
       isFullScreen.value = false
     })
+  }
+}
+
+// ─── 切换画面填充模式 ─────────────────────────────────
+const handleFitModeChange = async (val: string | number | boolean | undefined) => {
+  const mode = val as 'contain' | 'cover'
+  try {
+    await api.setLayoutFitMode(mode)
+    ElMessage.success(`画面比例已调整为: ${mode === 'cover' ? '裁切填满 (无黑边)' : '等比适应 (原比例)'}`)
+  } catch (e: any) {
+    ElMessage.error('持久化比例设置失败: ' + e.message)
   }
 }
 
@@ -401,7 +459,6 @@ const confirmPickerSelection = async () => {
 
   bindingLoading.value = true
   try {
-    // 调用后端快捷绑定接口，实现真正数据库持久化
     await api.bindLayoutSlot({
       layout: activeLayoutKey.value,
       slot_index: slotIdx,
@@ -495,7 +552,7 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
-        backBufferLength: 5,            // NVR 级低内存策略：仅保留 5 秒历史缓冲，杜绝挂机内存溢出
+        backBufferLength: 5,            // NVR 级低内存策略：仅保留 5 秒历史缓冲
         maxBufferLength: 6,             // 前向缓冲 6 秒
         maxMaxBufferLength: 10,         // 最大前向缓冲 10 秒
         maxBufferSize: 30 * 1000 * 1000,// 30MB 内存上限保护
@@ -543,14 +600,12 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
 
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
-            console.warn(`[slot ${idx}] 网络中断/未获取到视频分片:`, data.details)
             if (
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
             ) {
               manifestFailures++
               if (manifestFailures >= 3) {
-                console.warn(`[slot ${idx}] 连续 ${manifestFailures} 次无法获取视频流，标记设备离线`)
                 slotStatus.value[idx] = 'offline'
                 if (slot.camera) slot.camera.is_online = false
                 destroyHls(idx)
@@ -568,14 +623,12 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
             break
           case Hls.ErrorTypes.MEDIA_ERROR:
             mediaRecoveryCount++
-            console.warn(`[slot ${idx}] 媒体解码异常 (恢复尝试 ${mediaRecoveryCount}/3):`, data.details)
             if (mediaRecoveryCount <= 2) {
               hls.recoverMediaError()
             } else if (mediaRecoveryCount === 3) {
               hls.swapAudioCodec()
               hls.recoverMediaError()
             } else {
-              console.warn(`[slot ${idx}] 软恢复达上限，2 秒后自动重新载入...`)
               setTimeout(() => {
                 if (slots.value[idx]?.camera?.id === slot.camera?.id) {
                   loadSlotStream(slot, idx)
@@ -584,7 +637,6 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
             }
             break
           default:
-            console.error(`[slot ${idx}] 播放遇到致命异常:`, data.details)
             slotStatus.value[idx] = 'error'
             setTimeout(() => {
               if (slots.value[idx]?.camera?.id === slot.camera?.id) {
@@ -605,7 +657,6 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         if (video.currentTime > 0) slotStatus.value[idx] = 'playing'
       }
       video.onerror = () => {
-        console.warn(`[slot ${idx}] 原生视频播放错误，标记为离线...`)
         slotStatus.value[idx] = 'offline'
       }
     } else {
@@ -613,7 +664,6 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
       slotStatus.value[idx] = 'error'
     }
   } catch (e: any) {
-    console.error(`[slot ${idx}] 加载视频流失败:`, e)
     slotStatus.value[idx] = 'offline'
   }
 }
@@ -625,7 +675,6 @@ const runPlaybackWatchdog = () => {
     const slot = slots.value[i]
     if (!slot || !slot.camera) continue
 
-    // 0. 处于 offline 状态的槽位，保持静默展示，不盲目死循环拉流
     if (slotStatus.value[i] === 'offline') {
       continue
     }
@@ -639,21 +688,17 @@ const runPlaybackWatchdog = () => {
       watchdogMap.set(i, state)
     }
 
-    // 1. 处于 error 状态的槽位，后台低频尝试自愈拉流（约每 10 秒重试一次）
     if (slotStatus.value[i] === 'error') {
       state.retryCount++
       if (state.retryCount % 4 === 0) {
-        console.warn(`[NVR Watchdog] Slot ${i} 临时中断中，执行自动重试拉流...`)
         loadSlotStream(slot, i)
       }
       continue
     }
 
-    // 2. 长时间停留在 loading/init 状态的槽位自愈（超过 7.5 秒未启动直接判定为离线，杜绝常驻转圈）
     if (slotStatus.value[i] === 'loading' || slotStatus.value[i] === 'init') {
       state.loadingTicks = (state.loadingTicks || 0) + 1
       if (state.loadingTicks >= 3) {
-        console.warn(`[NVR Watchdog] Slot ${i} 加载超时(已达 7.5 秒)，判定摄像头离线，停止转圈`)
         state.loadingTicks = 0
         slotStatus.value[i] = 'offline'
         destroyHls(i)
@@ -680,7 +725,6 @@ const runPlaybackWatchdog = () => {
         if (video.buffered && video.buffered.length > 0) {
           const bufEnd = video.buffered.end(video.buffered.length - 1)
           if (bufEnd - cur > 0.8) {
-            console.warn(`[NVR Watchdog] Slot ${i} 画面停滞在 ${cur.toFixed(2)}s，自动跳跃追赶至 ${bufEnd.toFixed(2)}s`)
             video.currentTime = Math.max(0, bufEnd - 0.2)
             video.play().catch(() => {})
           }
@@ -690,7 +734,6 @@ const runPlaybackWatchdog = () => {
       if (state.stallCount === 4) {
         const hls = hlsInstances.value[i]
         if (hls) {
-          console.warn(`[NVR Watchdog] Slot ${i} 停滞达 10 秒，触发 HLS 软恢复与重载...`)
           try {
             hls.recoverMediaError()
             hls.startLoad()
@@ -705,7 +748,6 @@ const runPlaybackWatchdog = () => {
       }
 
       if (state.stallCount >= 6) {
-        console.warn(`[NVR Watchdog] Slot ${i} 严重卡死(停滞超 15 秒)，执行无缝自愈重新拉流...`)
         state.stallCount = 0
         state.lastCurrentTime = -1
         loadSlotStream(slot, i)
@@ -721,7 +763,6 @@ const runPlaybackWatchdog = () => {
 // 页面可见性恢复处理 (手机切回/解锁屏/电脑换标签)
 const handleVisibilityChange = () => {
   if (document.hidden) return
-  console.log('[NVR Live] 页面恢复可见，检查并唤醒所有监控画面流...')
   const count = layoutCount.value
   for (let i = 0; i < count; i++) {
     const slot = slots.value[i]
@@ -789,7 +830,7 @@ const retrySlot = (idx: number) => {
   }
 }
 
-// ─── 布局样式 (支持 1 到 64 路自适应矩阵) ──────────────
+// ─── 布局样式 (支持标准 1 到 64 路自适应 100% 满屏空间利用) ───
 const gridStyle = computed(() => {
   const count = layoutCount.value
   if (isMobile.value) {
@@ -800,6 +841,7 @@ const gridStyle = computed(() => {
       gridAutoRows: 'max-content',
       alignContent: 'start',
       gap: count >= 25 ? '2px' : '4px',
+      padding: '2px',
     }
   }
   const cols = Math.ceil(Math.sqrt(count))
@@ -808,6 +850,10 @@ const gridStyle = computed(() => {
     gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
     gridTemplateRows: `repeat(${cols}, minmax(0, 1fr))`,
     gap: count >= 25 ? '2px' : '3px',
+    padding: '2px',
+    height: '100%',
+    width: '100%',
+    boxSizing: 'border-box' as const,
   }
 })
 
@@ -816,7 +862,6 @@ const toggleStreamType = (slot: Slot, idx: number) => {
   const nextType = slot.streamType === 'main' ? 'sub' : 'main'
   slot.streamType = nextType
   loadSlotStream(slot, idx)
-  // 同步更新持久化配置
   api.bindLayoutSlot({
     layout: activeLayoutKey.value,
     slot_index: idx,
@@ -837,7 +882,7 @@ const refreshAllStreams = () => {
   ElMessage.success(`正在刷新所有 ${layoutCount.value} 路监控视频流...`)
 }
 
-// ─── 全屏控制器 (兼容 iOS Safari / iPhone / iPad / Android / PC) ───
+// ─── 全屏控制器 ───────────────────────────────────────
 const toggleFullScreen = async () => {
   const el = fullScreenTarget.value
   if (!el) return
@@ -847,7 +892,6 @@ const toggleFullScreen = async () => {
     return
   }
 
-  // 1. 如果当前是单画面且在 iOS iPhone Safari 上，优先唤起原生全屏
   if (layoutCount.value === 1 && slots.value[0]?.camera && videoRefs[0]) {
     const v = videoRefs[0]
     if (typeof (v as any).webkitEnterFullscreen === 'function') {
@@ -861,7 +905,6 @@ const toggleFullScreen = async () => {
     }
   }
 
-  // 2. 尝试标准/厂商前缀的原生 DOM 全屏
   const reqFn = el.requestFullscreen ||
     (el as any).webkitRequestFullscreen ||
     (el as any).mozRequestFullScreen ||
@@ -878,7 +921,6 @@ const toggleFullScreen = async () => {
     }
   }
 
-  // 3. iOS 降级为视口伪全屏
   isFullScreen.value = true
   isPseudoFullScreen.value = true
 }
@@ -891,7 +933,6 @@ const toggleSlotFullScreen = (idx: number) => {
   const slotEl = slotRefs.value[idx]
   const slot = slots.value[idx]
 
-  // 若处于多路监控网格(>4路)且当前槽位使用的是低码率子码流，放大全屏时自动升为主码流
   if (slot && layoutCount.value > 4 && slot.streamType === 'sub') {
     elevatedSlotIdx = idx
     slot.streamType = 'main'
@@ -931,7 +972,7 @@ const toggleSlotFullScreen = (idx: number) => {
   }
 }
 
-// 退出所有形式的全屏 (自动切回子码流，节省 64 路并发带宽与显存)
+// 退出所有形式的全屏
 const exitAllFullScreen = () => {
   isFullScreen.value = false
   isPseudoFullScreen.value = false
@@ -982,7 +1023,7 @@ const handleNativeFullScreenChange = () => {
 document.addEventListener('fullscreenchange', handleNativeFullScreenChange)
 document.addEventListener('webkitfullscreenchange', handleNativeFullScreenChange)
 
-// ─── 后台设备状态同步 (感知摄像头重新上线/离线) ──────────────
+// ─── 后台设备状态同步 ──────────────────────────────────
 let cameraPollTimer: any = null
 
 const syncCameraStatus = async () => {
@@ -998,12 +1039,9 @@ const syncCameraStatus = async () => {
         const wasOnline = s.camera.is_online
         s.camera = freshCam
 
-        // 如果原本离线，现在上线了，自动唤醒拉流自愈
         if (!wasOnline && freshCam.is_online) {
-          console.log(`[CameraSync] 槽位 #${idx + 1} 摄像头 (${freshCam.name}) 恢复上线，自动拉流`)
           loadSlotStream(s, idx)
         } else if (wasOnline && !freshCam.is_online) {
-          console.warn(`[CameraSync] 槽位 #${idx + 1} 摄像头 (${freshCam.name}) 已离线`)
           slotStatus.value[idx] = 'offline'
           destroyHls(idx)
         }
@@ -1016,8 +1054,6 @@ const syncCameraStatus = async () => {
 onMounted(async () => {
   window.addEventListener('resize', updateIsMobile)
   document.addEventListener('visibilitychange', handleVisibilityChange)
-
-  // 启动看门狗定时器 (每 2.5 秒自检并自愈卡死)
   watchdogTimer = setInterval(runPlaybackWatchdog, 2500)
 
   try {
@@ -1038,7 +1074,16 @@ onMounted(async () => {
       const d = layoutRes.data
       activeLayout = d.active_layout || '2x2'
       count = d.active_count || 4
-      if (d.presets && d.presets[activeLayout]) {
+      customLayouts.value = d.custom_layouts || []
+      fitMode.value = d.fit_mode || 'contain'
+
+      if (activeLayout.startsWith('custom_')) {
+        const cl = customLayouts.value.find((c) => c.id === activeLayout)
+        if (cl && Array.isArray(cl.slots)) {
+          count = cl.slots.length
+          savedSlots = cl.slots
+        }
+      } else if (d.presets && d.presets[activeLayout]) {
         savedSlots = d.presets[activeLayout]
       }
     }
@@ -1053,17 +1098,30 @@ onMounted(async () => {
     for (let i = 0; i < count; i++) {
       let matchedCam = null
       let streamType: 'main' | 'sub' = 'main'
+      let x = 0, y = 0, w = 4, h = 4, id = `slot_${i}`
 
-      if (savedSlots[i] && savedSlots[i].camera_id) {
-        matchedCam = cameras.value.find((c) => c.id === savedSlots[i].camera_id) || null
+      if (savedSlots[i]) {
+        if (savedSlots[i].camera_id) {
+          matchedCam = cameras.value.find((c) => c.id === savedSlots[i].camera_id) || null
+        }
         if (savedSlots[i].stream_type) {
           streamType = savedSlots[i].stream_type
         }
+        if (savedSlots[i].x !== undefined) x = savedSlots[i].x
+        if (savedSlots[i].y !== undefined) y = savedSlots[i].y
+        if (savedSlots[i].w !== undefined) w = savedSlots[i].w
+        if (savedSlots[i].h !== undefined) h = savedSlots[i].h
+        if (savedSlots[i].id) id = savedSlots[i].id
       }
 
       newSlots.push({
         camera: matchedCam,
         streamType,
+        x,
+        y,
+        w,
+        h,
+        id,
       })
       newStatus[i] = matchedCam ? (matchedCam.is_online ? 'init' : 'offline') : 'init'
     }
@@ -1071,8 +1129,6 @@ onMounted(async () => {
     slots.value = newSlots
     slotStatus.value = newStatus
 
-    // 逐路间隔平滑拉流，对于 25/36/64 路高密度墙采用毫秒级自适应错峰，杜绝网络与解码并发拥塞
-    // 离线摄像头直接展示离线状态，不加入拉流队列，避免无限转圈
     const staggerDelay = count >= 25 ? 60 : (count > 4 ? 100 : 150)
     newSlots.forEach((s, i) => {
       if (s.camera) {
@@ -1084,10 +1140,8 @@ onMounted(async () => {
       }
     })
 
-    // 启动后台摄像头状态轮询 (每 15 秒同步一次设备在线状态)
     cameraPollTimer = setInterval(syncCameraStatus, 15000)
   } catch (e: any) {
-    console.error('加载监控布局配置失败:', e)
     ElMessage.error('加载系统监控布局失败: ' + e.message)
   }
 })
@@ -1116,20 +1170,23 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
+  width: 100%;
+  overflow: hidden;
 }
 
 .live-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: var(--panel-bg);
-  padding: 10px 16px;
+  background-color: var(--monitor-toolbar-bg);
+  border: 1px solid var(--monitor-toolbar-border);
+  padding: 8px 16px;
   border-radius: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: 8px;
-  border: 1px solid var(--border-color);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 .toolbar-left {
@@ -1152,6 +1209,18 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fit-mode-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fit-mode-label {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .toolbar-divider {
@@ -1165,14 +1234,17 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-/* 主展示区域 */
+/* 主展示区域 (纯净监控墙，撑满全部垂直与水平空间) */
 .live-body {
   flex: 1;
   display: flex;
   position: relative;
   overflow: hidden;
-  background-color: #0b1120;
+  background-color: var(--monitor-wall-bg);
   border-radius: 6px;
+  width: 100%;
+  height: 100%;
+  transition: background-color 0.25s ease;
 }
 
 /* 伪全屏视口沉浸模式 */
@@ -1213,49 +1285,53 @@ onBeforeUnmount(() => {
   flex: 1;
   width: 100%;
   height: 100%;
-  padding: 4px;
   box-sizing: border-box;
+  position: relative;
 }
 
 .grid-cell {
-  background-color: #020617;
-  border: 1px solid #1e293b;
+  background-color: var(--monitor-cell-bg);
+  border: 1px solid var(--monitor-cell-border);
   border-radius: 4px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
   box-sizing: border-box;
-  aspect-ratio: 16 / 9;
+  width: 100%;
+  height: 100%;
   min-height: 0;
-  transition: border-color 0.2s;
+  min-width: 0;
+  transition: border-color 0.2s, background-color 0.2s;
 }
 
 .grid-cell.selected {
   border-color: #3b82f6;
+  box-shadow: 0 0 0 1px #3b82f6;
 }
 
 .grid-cell.is-empty {
-  background-color: #090e1a;
-  border-style: dashed;
+  background-color: var(--monitor-empty-cell-bg);
+  border: 1px dashed var(--monitor-empty-cell-border);
 }
 
 .cell-header {
-  height: 32px;
-  background: rgba(15, 23, 42, 0.95);
+  height: 30px;
+  background: var(--monitor-cell-header-bg);
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 0 10px;
   flex-shrink: 0;
   z-index: 2;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--monitor-cell-header-border);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 .cell-title {
   font-size: 13px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--monitor-cell-title-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1332,6 +1408,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 0;
+  min-width: 0;
 }
 
 .video-wrapper {
@@ -1344,7 +1422,6 @@ onBeforeUnmount(() => {
 .video-player {
   width: 100%;
   height: 100%;
-  object-fit: contain;
   display: block;
 }
 
@@ -1360,8 +1437,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   align-items: center;
   gap: 10px;
-  background: rgba(11, 17, 32, 0.88);
-  color: #94a3b8;
+  background: var(--monitor-overlay-bg);
+  color: var(--monitor-overlay-text);
   font-size: 13px;
   z-index: 5;
 }
@@ -1378,8 +1455,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   align-items: center;
   gap: 8px;
-  background: radial-gradient(circle at center, #111827 0%, #030712 100%);
-  color: #94a3b8;
+  background: var(--monitor-offline-bg);
+  color: var(--monitor-offline-subtitle);
   font-size: 13px;
   z-index: 5;
   text-align: center;
@@ -1391,12 +1468,12 @@ onBeforeUnmount(() => {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: rgba(30, 41, 59, 0.75);
-  border: 1px solid rgba(71, 85, 105, 0.4);
+  background: var(--monitor-offline-icon-bg);
+  border: 1px solid var(--monitor-offline-icon-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #64748b;
+  color: var(--text-muted);
   margin-bottom: 2px;
 }
 
@@ -1416,7 +1493,7 @@ onBeforeUnmount(() => {
 .offline-title {
   font-size: 14px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--monitor-offline-title);
 }
 
 .grid-cell.dense .offline-title {
@@ -1425,22 +1502,12 @@ onBeforeUnmount(() => {
 
 .offline-subtitle {
   font-size: 11px;
-  color: #64748b;
+  color: var(--monitor-offline-subtitle);
   font-family: monospace;
 }
 
 .offline-retry-btn {
   margin-top: 4px;
-  background: rgba(30, 41, 59, 0.8) !important;
-  border-color: rgba(71, 85, 105, 0.5) !important;
-  color: #94a3b8 !important;
-  transition: all 0.2s;
-}
-
-.offline-retry-btn:hover {
-  background: rgba(51, 65, 85, 0.9) !important;
-  color: #e2e8f0 !important;
-  border-color: #3b82f6 !important;
 }
 
 /* 空白窗口占位展示 */
@@ -1452,21 +1519,22 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  color: #64748b;
+  color: var(--monitor-empty-title-color);
   cursor: pointer;
   transition: all 0.2s;
-  background: rgba(15, 23, 42, 0.4);
+  background: var(--monitor-placeholder-bg);
 }
 
 .cell-placeholder:hover {
-  background: rgba(59, 130, 246, 0.05);
+  background: var(--monitor-placeholder-hover-bg);
 }
 
 .empty-icon-circle {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: #1e293b;
+  background: var(--monitor-empty-icon-bg);
+  color: var(--monitor-empty-icon-color);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1480,7 +1548,7 @@ onBeforeUnmount(() => {
 
 .empty-title {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--monitor-empty-title-color);
 }
 
 .load-cam-btn {

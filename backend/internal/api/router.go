@@ -89,6 +89,7 @@ func SetupRouter(
 		apiGroup.GET("/system/layout", layoutHandler.GetLayout)
 		apiGroup.POST("/system/layout", layoutHandler.SaveLayout)
 		apiGroup.POST("/system/layout/slot", layoutHandler.BindSlot)
+		apiGroup.POST("/system/layout/fit-mode", layoutHandler.SetFitMode)
 		apiGroup.POST("/system/layout/reset", layoutHandler.ResetLayout)
 	}
 
