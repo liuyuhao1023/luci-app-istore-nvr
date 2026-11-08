@@ -1,7 +1,8 @@
 import paramiko
 import os
 
-ROUTER_IP = '192.168.1.34'
+import sys
+ROUTER_IP = os.environ.get('ROUTER_IP') or (sys.argv[1] if len(sys.argv) > 1 else '192.168.1.34')
 PORT = 22
 USER = 'root'
 PASS = 'Abc18928712837'

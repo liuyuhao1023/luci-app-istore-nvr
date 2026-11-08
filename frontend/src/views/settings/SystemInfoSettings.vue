@@ -25,7 +25,7 @@
       </div>
       <div class="banner-info">
         <div class="banner-title">
-          <span>iStoreOS VMS 视频监控管理系统</span>
+          <span>{{ stats.os_distro ? (stats.os_distro + " VMS 平台") : "VMS 视频监控管理系统" }}</span>
           <span class="pro-tag">PRO 企业版</span>
         </div>
         <p class="banner-desc">面向软路由与嵌入式 Linux 环境打造的高性能本地化闭环视频流管理与实时录像平台</p>
@@ -72,7 +72,7 @@
         <div class="spec-list">
           <div class="spec-row">
             <span class="spec-label">宿主操作系统</span>
-            <span class="spec-value">{{ stats.os || 'Linux' }} / iStoreOS (OpenWrt 23.05)</span>
+            <span class="spec-value">{{ stats.os_distro || (stats.os ? (stats.os + " / Linux") : "Linux") }}</span>
           </div>
           <div class="spec-row">
             <span class="spec-label">系统架构指令集</span>
@@ -84,7 +84,7 @@
           </div>
           <div class="spec-row">
             <span class="spec-label">网卡与物理连接</span>
-            <span class="spec-value">{{ stats.nic_info || '千兆以太网适配器' }}</span>
+            <span class="spec-value">{{ stats.nic_info || "标准以太网适配器" }}</span>
           </div>
           <div class="spec-row">
             <span class="spec-label">网络存储驱动支持</span>

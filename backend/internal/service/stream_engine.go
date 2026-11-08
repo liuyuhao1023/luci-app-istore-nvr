@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -110,13 +111,46 @@ func (e *StreamEngine) ensureMediaMTX() {
 
 	confPath := "/tmp/mediamtx.yml"
 
-	// 动态检测 OpenWrt 局域网 IP
-	lanIP := "192.168.1.1"
+	// 动态枚举全网卡及 OpenWrt 局域网所有非回环 IPv4
+	var additionalHosts []string
 	if out, err := exec.Command("uci", "-q", "get", "network.lan.ipaddr").Output(); err == nil {
 		t := strings.TrimSpace(string(out))
 		if t != "" {
-			lanIP = t
+			additionalHosts = append(additionalHosts, t)
 		}
+	}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
+				continue
+			}
+			if addrs, err := iface.Addrs(); err == nil {
+				for _, addr := range addrs {
+					if ipNet, ok := addr.(*net.IPNet); ok && !ipNet.IP.IsLoopback() {
+						if ip4 := ipNet.IP.To4(); ip4 != nil {
+							ipStr := ip4.String()
+							exists := false
+							for _, h := range additionalHosts {
+								if h == ipStr {
+									exists = true
+									break
+								}
+							}
+							if !exists {
+								additionalHosts = append(additionalHosts, ipStr)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(additionalHosts) == 0 {
+		additionalHosts = []string{"127.0.0.1"}
+	}
+	hostsYaml := ""
+	for _, h := range additionalHosts {
+		hostsYaml += fmt.Sprintf("  - %s\n", h)
 	}
 
 	// 生成基础配置 (开启 API, WebRTC, HLS, RTSP)
@@ -134,9 +168,9 @@ protocols: [tcp]
 webrtc: yes
 webrtcAddress: :8889
 webrtcEncryption: no
-webrtcIPsFromInterfaces: no
+webrtcIPsFromInterfaces: yes
 webrtcAdditionalHosts:
-  - %s
+%s
 
 hls: yes
 hlsAddress: :8888
@@ -156,7 +190,7 @@ paths:
     name: ~^.*$
     rtspTransport: automatic
     rtspAnyPort: yes
-`, lanIP)
+`, hostsYaml)
 	_ = os.WriteFile(confPath, []byte(confContent), 0644)
 
 	// 若存在旧 pid，安全清理该进程，严禁使用 killall 影响容器
@@ -240,7 +274,30 @@ func (e *StreamEngine) RequestStream(cameraID uint, streamType string, clientHos
 	}
 
 	if clientHost == "" {
-		clientHost = "192.168.1.15"
+		// 动态获取本机首选物理/局域网 IP
+		if ifaces, err := net.Interfaces(); err == nil {
+			for _, iface := range ifaces {
+				if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
+					continue
+				}
+				if addrs, err := iface.Addrs(); err == nil {
+					for _, addr := range addrs {
+						if ipNet, ok := addr.(*net.IPNet); ok && !ipNet.IP.IsLoopback() {
+							if ip4 := ipNet.IP.To4(); ip4 != nil && clientHost == "" {
+								clientHost = ip4.String()
+								break
+							}
+						}
+					}
+				}
+				if clientHost != "" {
+					break
+				}
+			}
+		}
+		if clientHost == "" {
+			clientHost = "127.0.0.1"
+		}
 	}
 
 	// 返回前端 WebRTC 与 HLS 播放信息

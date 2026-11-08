@@ -372,9 +372,7 @@
         <el-form-item label="出口物理网卡">
           <el-select v-model="camForm.network_interface" placeholder="默认走系统路由表" clearable style="width: 100%">
             <el-option label="默认自动选择 (系统路由)" value="" />
-            <el-option label="eth0 (2.5G 专用网口)" value="eth0" />
-            <el-option label="eth1 (2.5G 监控口)" value="eth1" />
-            <el-option label="br-lan (局域网网桥)" value="br-lan" />
+            <el-option v-for="nic in availableNICs" :key="nic" :label="nic" :value="nic" />
           </el-select>
         </el-form-item>
 
@@ -761,7 +759,8 @@ const scanDialogVisible = ref(false)
 const scanning = ref(false)
 const scanMode = ref<'all' | 'custom'>('all')
 const localSubnets = ref<any[]>([])
-const scanSubnetsInput = ref('192.168.0.0/24\n192.168.1.0/24')
+const availableNICs = ref<string[]>([])
+const scanSubnetsInput = ref('')
 const scanUseMulticast = ref(true)
 const discoveredDevices = ref<any[]>([])
 const selectedDiscovered = ref<any[]>([])
@@ -1524,7 +1523,17 @@ const confirmBatchPort = async () => {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    const sRes: any = await api.getSystemStats()
+    if (sRes.data?.network_interfaces?.length > 0) {
+      availableNICs.value = sRes.data.network_interfaces
+    }
+    const subRes: any = await api.getSubnets()
+    if (subRes.data?.length > 0) {
+      scanSubnetsInput.value = subRes.data.map((s: any) => s.subnet).filter(Boolean).join('\n')
+    }
+  } catch (e) {}
   window.addEventListener('resize', updateIsMobile)
   loadCameras()
   loadStorages()

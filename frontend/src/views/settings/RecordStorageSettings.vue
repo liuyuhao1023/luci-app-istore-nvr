@@ -300,7 +300,7 @@ const handleOpenAddStorage = () => {
   storageForm.value = {
     type: 'local',
     name: '',
-    mount_point: '/mnt/sda1/recordings',
+    mount_point: '',
     server_host: '',
     share_name: '',
     username: '',

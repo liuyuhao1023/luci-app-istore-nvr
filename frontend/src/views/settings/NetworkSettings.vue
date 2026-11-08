@@ -84,11 +84,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '../../api'
 
-const targetIP = ref('192.168.1.4')
+const targetIP = ref('')
+
+onMounted(async () => {
+  try {
+    const res: any = await api.getCameras()
+    if (res.data && res.data.length > 0) {
+      targetIP.value = res.data[0].ip
+      targetPort.value = res.data[0].rtsp_port || 554
+    } else {
+      targetIP.value = window.location.hostname || ''
+    }
+  } catch (e) {
+    targetIP.value = window.location.hostname || ''
+  }
+})
 const targetPort = ref(554)
 const pinging = ref(false)
 const pingResult = ref<any>(null)

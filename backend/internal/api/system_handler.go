@@ -34,7 +34,10 @@ func NewSystemHandler(db *gorm.DB, re *service.RecordEngine, se *service.StreamE
 
 type SystemStatsResponse struct {
 	OS             string  `json:"os"`
-	Arch           string  `json:"arch"`
+	Arch           string   `json:"arch"`
+	OSDistro       string   `json:"os_distro"`          // 动态检测操作系统发行版与版本
+	NetworkInterfaces []string `json:"network_interfaces"` // 动态可用物理/逻辑网卡接口列表
+	LocalIPs       []string `json:"local_ips"`          // 本机所有物理与局域网 IPv4 地址
 	CPULoad        float64 `json:"cpu_load"`        // CPU 1分钟负载
 	MemTotalMB     uint64  `json:"mem_total_mb"`    // 物理内存总量 MB
 	MemUsedMB      uint64  `json:"mem_used_mb"`     // 已用内存 MB
@@ -153,6 +156,9 @@ func (h *SystemHandler) GetStats(c *gin.Context) {
 		resp.DeviceModel = detectDeviceModel()
 		resp.CPUModel = detectCPUModel()
 		resp.NICInfo = detectNICInfo()
+		resp.OSDistro = detectOSDistro()
+		resp.NetworkInterfaces = detectNetworkInterfaces()
+		resp.LocalIPs = detectLocalIPs()
 		resp.CIFSStatus = detectCIFSStatus(h.db)
 	} else {
 		// 非 Linux 开发调试默认
@@ -167,6 +173,9 @@ func (h *SystemHandler) GetStats(c *gin.Context) {
 		resp.DeviceModel = "本地调试环境 (" + runtime.GOOS + ")"
 		resp.CPUModel = fmt.Sprintf("%d核心 %s 处理器", runtime.NumCPU(), runtime.GOARCH)
 		resp.NICInfo = "虚拟适配器 (Localhost)"
+		resp.OSDistro = detectOSDistro()
+		resp.NetworkInterfaces = detectNetworkInterfaces()
+		resp.LocalIPs = detectLocalIPs()
 		resp.CIFSStatus = "内核 SMB/CIFS 模块已加载 (开发模拟)"
 	}
 
