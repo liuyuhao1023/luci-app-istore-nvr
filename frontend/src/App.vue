@@ -38,6 +38,31 @@
         </div>
 
         <el-divider direction="vertical" class="header-divider" />
+        <!-- 视频流实时上下行流量监控胶囊 (160Mbps 输入上限) -->
+        <el-tooltip placement="bottom">
+          <template #content>
+            <div style="font-size: 12px; line-height: 1.6;">
+              <div><strong>网络视频流实时上下行吞吐量：</strong></div>
+              <div>• 视频流输入 (下行): {{ videoInbound.toFixed(1) }} Mbps / 160.0 Mbps (额定上限)</div>
+              <div>• 输入带宽利用率: {{ videoInboundUsage.toFixed(1) }}% (支持最高 16 路输入)</div>
+              <div>• 视频流输出 (上行): {{ videoOutbound.toFixed(1) }} Mbps (实时监视与回放)</div>
+            </div>
+          </template>
+          <div class="stream-traffic-pill">
+            <span class="pill-traffic-item rx" title="视频输入带宽">
+              <el-icon :size="12"><Bottom /></el-icon>
+              <span>{{ videoInbound.toFixed(1) }}M</span>
+            </span>
+            <span class="pill-traffic-divider">/</span>
+            <span class="pill-traffic-item tx" title="视频输出带宽">
+              <el-icon :size="12"><Top /></el-icon>
+              <span>{{ videoOutbound.toFixed(1) }}M</span>
+            </span>
+            <span class="pill-traffic-cap">/ 160M</span>
+          </div>
+        </el-tooltip>
+
+        <el-divider direction="vertical" class="header-divider" />
         <!-- 深色/浅色背景切换模块 -->
         <div class="theme-toggle-control">
           <el-tooltip :content="isDark ? '当前为深色模式，点击切换为浅色' : '当前为浅色模式，点击切换为深色'" placement="bottom">
@@ -128,7 +153,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
 
@@ -136,6 +161,23 @@ const globalRecord = ref(true)
 const recordSwitchLoading = ref(false)
 const hostNode = ref(window.location.hostname || '软路由')
 const isDark = ref(true)
+const videoInbound = ref(0.0)
+const videoOutbound = ref(0.0)
+const videoInboundUsage = ref(0.0)
+let trafficTimer: any = null
+
+const loadTrafficStats = async () => {
+  try {
+    const res: any = await api.getSystemStats()
+    if (res.code === 0 && res.data) {
+      videoInbound.value = res.data.video_inbound_mbps || 0.0
+      videoOutbound.value = res.data.video_outbound_mbps || 0.0
+      videoInboundUsage.value = res.data.video_inbound_usage_pct || 0.0
+    }
+  } catch (e) {
+    // 轮询静默
+  }
+}
 
 const syncTheme = () => {
   try {
@@ -209,6 +251,12 @@ const handleGlobalRecordToggle = (val: boolean) => {
 onMounted(() => {
   syncTheme()
   loadGlobalSwitch()
+  loadTrafficStats()
+  trafficTimer = setInterval(loadTrafficStats, 3000)
+})
+
+onUnmounted(() => {
+  if (trafficTimer) clearInterval(trafficTimer)
 })
 </script>
 
@@ -276,6 +324,50 @@ onMounted(() => {
 
 .rec-text-short {
   display: none;
+}
+
+.stream-traffic-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.2s ease;
+}
+
+.stream-traffic-pill:hover {
+  border-color: #3b82f6;
+}
+
+.pill-traffic-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.pill-traffic-item.rx {
+  color: #3b82f6;
+}
+
+.pill-traffic-item.tx {
+  color: #10b981;
+}
+
+.pill-traffic-divider {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.pill-traffic-cap {
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
 .theme-toggle-control {
@@ -347,8 +439,14 @@ onMounted(() => {
   .switch-label,
   .header-divider,
   .rec-text-full,
-  .theme-btn-text {
+  .theme-btn-text,
+  .pill-traffic-cap {
     display: none !important;
+  }
+
+  .stream-traffic-pill {
+    padding: 3px 5px;
+    font-size: 10px;
   }
 
   .theme-btn {

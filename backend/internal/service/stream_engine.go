@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,6 +24,17 @@ import (
 	"istore-nvr/internal/utils"
 )
 
+// StreamTrafficStats 视频流上下行实时带宽数据模型 (额定输入带宽 160Mbps，支持最高16路输入)
+type StreamTrafficStats struct {
+	InboundMbps         float64 `json:"inbound_mbps"`          // 视频流输入实时带宽 (Mbps)
+	OutboundMbps        float64 `json:"outbound_mbps"`         // 视频流输出实时带宽 (Mbps)
+	MaxInboundMbps      float64 `json:"max_inbound_mbps"`      // 视频输入带宽额定上限 (160.0 Mbps)
+	InboundUsagePct     float64 `json:"inbound_usage_pct"`     // 输入带宽利用率 (%)
+	MaxChannels         int     `json:"max_channels"`          // 额定支持最高视频输入路数 (16 路)
+	ActiveInputStreams  int     `json:"active_input_streams"`  // 当前活跃输入流数
+	ActiveOutputStreams int     `json:"active_output_streams"` // 当前活跃输出流数 (读者客户端)
+}
+
 // StreamEngine 流媒体网关服务 (深度集成 MediaMTX 实现超低延迟 WebRTC/HLS 播放与流复用)
 type StreamEngine struct {
 	db          *gorm.DB
@@ -30,6 +42,13 @@ type StreamEngine struct {
 	mu          sync.Mutex
 	registered  map[string]bool
 	httpClient  *http.Client
+
+	// 视频流实时上下行流量监控
+	trafficMu         sync.RWMutex
+	trafficStats      StreamTrafficStats
+	lastRxBytes       int64
+	lastTxBytes       int64
+	lastTrafficSample time.Time
 }
 
 func NewStreamEngine(db *gorm.DB) *StreamEngine {
@@ -37,10 +56,16 @@ func NewStreamEngine(db *gorm.DB) *StreamEngine {
 		db:         db,
 		registered: make(map[string]bool),
 		httpClient: &http.Client{Timeout: 5 * time.Second},
+		trafficStats: StreamTrafficStats{
+			MaxInboundMbps: 160.0,
+			MaxChannels:    16,
+		},
 	}
 
 	// 启动并守护 MediaMTX 进程
 	go engine.ensureMediaMTX()
+	// 启动视频流上下行实时带宽采集
+	go engine.trafficMonitorLoop()
 
 	return engine
 }
@@ -361,4 +386,116 @@ func (e *StreamEngine) deletePathFromMediaMTX(pathName string) {
 			_ = resp.Body.Close()
 		}
 	}
+}
+
+// trafficMonitorLoop 周期性采样 MediaMTX 视频流上下行真实吞吐量
+func (e *StreamEngine) trafficMonitorLoop() {
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		e.sampleTraffic()
+	}
+}
+
+func (e *StreamEngine) sampleTraffic() {
+	resp, err := e.httpClient.Get("http://127.0.0.1:9997/v3/paths/list")
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+
+	var res struct {
+		Items []struct {
+			Ready         bool  `json:"ready"`
+			BytesReceived int64 `json:"bytesReceived"`
+			BytesSent     int64 `json:"bytesSent"`
+			Readers       []any `json:"readers"`
+		} `json:"items"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return
+	}
+
+	var totalRx, totalTx int64
+	readyCnt := 0
+	readerCnt := 0
+
+	for _, item := range res.Items {
+		totalRx += item.BytesReceived
+		totalTx += item.BytesSent
+		if item.Ready {
+			readyCnt++
+		}
+		readerCnt += len(item.Readers)
+	}
+
+	now := time.Now()
+
+	e.trafficMu.Lock()
+	defer e.trafficMu.Unlock()
+
+	if !e.lastTrafficSample.IsZero() {
+		dt := now.Sub(e.lastTrafficSample).Seconds()
+		if dt >= 0.5 {
+			rxDiff := totalRx - e.lastRxBytes
+			txDiff := totalTx - e.lastTxBytes
+
+			if rxDiff < 0 {
+				rxDiff = 0
+			}
+			if txDiff < 0 {
+				txDiff = 0
+			}
+
+			instantRxMbps := float64(rxDiff*8) / (dt * 1000000.0)
+			instantTxMbps := float64(txDiff*8) / (dt * 1000000.0)
+
+			if e.trafficStats.InboundMbps > 0 {
+				e.trafficStats.InboundMbps = 0.7*instantRxMbps + 0.3*e.trafficStats.InboundMbps
+			} else {
+				e.trafficStats.InboundMbps = instantRxMbps
+			}
+
+			if e.trafficStats.OutboundMbps > 0 {
+				e.trafficStats.OutboundMbps = 0.7*instantTxMbps + 0.3*e.trafficStats.OutboundMbps
+			} else {
+				e.trafficStats.OutboundMbps = instantTxMbps
+			}
+
+			e.trafficStats.InboundMbps = math.Round(e.trafficStats.InboundMbps*100) / 100
+			e.trafficStats.OutboundMbps = math.Round(e.trafficStats.OutboundMbps*100) / 100
+
+			e.trafficStats.MaxInboundMbps = 160.0
+			e.trafficStats.MaxChannels = 16
+			e.trafficStats.ActiveInputStreams = readyCnt
+			e.trafficStats.ActiveOutputStreams = readerCnt
+
+			if e.trafficStats.MaxInboundMbps > 0 {
+				usage := (e.trafficStats.InboundMbps / e.trafficStats.MaxInboundMbps) * 100.0
+				e.trafficStats.InboundUsagePct = math.Round(usage*10) / 10
+			}
+		}
+	} else {
+		e.trafficStats.MaxInboundMbps = 160.0
+		e.trafficStats.MaxChannels = 16
+		e.trafficStats.ActiveInputStreams = readyCnt
+		e.trafficStats.ActiveOutputStreams = readerCnt
+	}
+
+	e.lastRxBytes = totalRx
+	e.lastTxBytes = totalTx
+	e.lastTrafficSample = now
+}
+
+// GetTrafficStats 获取当前视频流上下行吞吐量统计
+func (e *StreamEngine) GetTrafficStats() StreamTrafficStats {
+	e.trafficMu.RLock()
+	defer e.trafficMu.RUnlock()
+	return e.trafficStats
 }

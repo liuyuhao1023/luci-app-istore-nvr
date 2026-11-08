@@ -286,16 +286,39 @@
           <el-input v-model="camForm.name" placeholder="例如: 1楼东门监控枪机" />
         </el-form-item>
 
-        <el-form-item label="品牌厂商">
-          <el-select v-model="camForm.brand" @change="onBrandChange" style="width: 100%">
-            <el-option label="海康威视 (Hikvision)" value="hikvision" />
-            <el-option label="中维世纪 / 云视通 (Jovision)" value="jovision" />
-            <el-option label="大华股份 / 乐橙 (Dahua)" value="dahua" />
-            <el-option label="TP-Link / 水星 / 迅捷" value="tplink" />
-            <el-option label="雄迈技术 (Xiongmai / XM)" value="xiongmai" />
-            <el-option label="宇视科技 (Uniview)" value="uniview" />
-            <el-option label="通用 ONVIF / RTSP" value="general" />
-            <el-option label="自定义完整码流" value="custom" />
+        <el-form-item label="接入协议 / 品牌驱动" required>
+          <el-select v-model="camForm.brand" @change="onBrandChange" filterable style="width: 100%">
+            <el-option-group label="国际通用网络视频接入协议">
+              <el-option label="ONVIF (版本支持 2.5 / Profile S/T/G)" value="onvif" />
+              <el-option label="标准 RTSP (RFC 2326 实时流协议)" value="rtsp" />
+            </el-option-group>
+            <el-option-group label="全球安防主流厂商协议">
+              <el-option label="海康威视 (HIKVISION / ISAPI)" value="hikvision" />
+              <el-option label="安讯士 (AXIS Communications)" value="axis" />
+              <el-option label="派尔高 (PELCO / 施耐德电气)" value="pelco" />
+              <el-option label="博世安防 (BOSCH)" value="bosch" />
+              <el-option label="松下 (PANASONIC)" value="panasonic" />
+              <el-option label="索尼 (SONY)" value="sony" />
+              <el-option label="三星 / 韩华 (SAMSUNG / Hanwha)" value="samsung" />
+              <el-option label="三洋 (SANYO)" value="sanyo" />
+              <el-option label="佳能 (CANON)" value="canon" />
+              <el-option label="ACTi 宏碁安防 (ACTi)" value="acti" />
+              <el-option label="ARECONT Vision (ARECONT)" value="arecont" />
+              <el-option label="金磚通訊 (BRICKCOM)" value="brickcom" />
+              <el-option label="汉特 (HUNT)" value="hunt" />
+              <el-option label="晶睿通讯 (VIVOTEK)" value="vivotek" />
+              <el-option label="宏视科技 (ZAVIO)" value="zavio" />
+            </el-option-group>
+            <el-option-group label="国内及其他厂商">
+              <el-option label="大华股份 / 乐橙 (Dahua)" value="dahua" />
+              <el-option label="中维世纪 / 云视通 (Jovision)" value="jovision" />
+              <el-option label="TP-Link / 水星 / 迅捷" value="tplink" />
+              <el-option label="宇视科技 (Uniview)" value="uniview" />
+              <el-option label="雄迈技术 (Xiongmai / XM)" value="xiongmai" />
+            </el-option-group>
+            <el-option-group label="高级">
+              <el-option label="自定义完整码流" value="custom" />
+            </el-option-group>
           </el-select>
         </el-form-item>
 
@@ -953,6 +976,70 @@ const resetStreamURLs = () => {
   const brand = camForm.value.brand || 'hikvision'
 
   switch (brand) {
+    case 'onvif':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/onvif-media/media.amp?profile=profile_1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/onvif-media/media.amp?profile=profile_2`
+      break
+    case 'rtsp':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/live/ch0`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/live/ch1`
+      break
+    case 'acti':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/track1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/track2`
+      break
+    case 'arecont':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/h264.sdp`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/h264_sub.sdp`
+      break
+    case 'axis':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/axis-media/media.amp`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/axis-media/media.amp?videocodec=h264&resolution=640x360`
+      break
+    case 'bosch':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/rtsp_tunnel?h264=1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/rtsp_tunnel?h264=2`
+      break
+    case 'brickcom':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/channel1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/channel2`
+      break
+    case 'canon':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/live/camera?camera_id=1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/live/camera?camera_id=1&sub=1`
+      break
+    case 'hunt':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/live`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/sub`
+      break
+    case 'panasonic':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/MediaInput/h264/stream_1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/MediaInput/h264/stream_2`
+      break
+    case 'pelco':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/stream1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/stream2`
+      break
+    case 'samsung':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/profile2/media.smp`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/profile3/media.smp`
+      break
+    case 'sanyo':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/Live`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/Live_Sub`
+      break
+    case 'sony':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/media/video1`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/media/video2`
+      break
+    case 'vivotek':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/live.sdp`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/live2.sdp`
+      break
+    case 'zavio':
+      camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/video.mp4`
+      camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/video2.mp4`
+      break
     case 'jovision':
       camForm.value.main_stream_url = `rtsp://${u}${ip}${portStr}/live0.264`
       camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/live1.264`
@@ -979,20 +1066,36 @@ const resetStreamURLs = () => {
       camForm.value.sub_stream_url = `rtsp://${u}${ip}${portStr}/Streaming/Channels/102`
       break
   }
-  ElMessage.success('已根据所选品牌规则重新生成推荐码流地址')
+  ElMessage.success('已根据所选接入协议规范重新生成推荐码流地址')
 }
 
 const getBrandLabel = (brand?: string) => {
   if (!brand) return '通用 RTSP'
   switch (brand.toLowerCase()) {
-    case 'hikvision': return '海康威视'
-    case 'jovision': return '中维世纪'
-    case 'dahua': return '大华股份'
+    case 'hikvision': return '海康威视 (HIKVISION)'
+    case 'onvif': return 'ONVIF (2.5标准)'
+    case 'rtsp': return '标准 RTSP'
+    case 'acti': return 'ACTi (台湾安讯士)'
+    case 'arecont': return 'ARECONT Vision'
+    case 'axis': return '安讯士 (AXIS)'
+    case 'bosch': return '博世 (BOSCH)'
+    case 'brickcom': return '金磚通訊 (BRICKCOM)'
+    case 'canon': return '佳能 (CANON)'
+    case 'hunt': return '汉特 (HUNT)'
+    case 'panasonic': return '松下 (PANASONIC)'
+    case 'pelco': return '派尔高 (PELCO)'
+    case 'samsung': return '三星 (SAMSUNG)'
+    case 'sanyo': return '三洋 (SANYO)'
+    case 'sony': return '索尼 (SONY)'
+    case 'vivotek': return '晶睿 (VIVOTEK)'
+    case 'zavio': return '宏视 (ZAVIO)'
+    case 'jovision': return '中维世纪 (Jovision)'
+    case 'dahua': return '大华股份 (Dahua)'
     case 'tplink': return 'TP-Link'
-    case 'xiongmai': return '雄迈技术'
-    case 'uniview': return '宇视科技'
-    case 'custom': return '自定义'
-    default: return '通用 RTSP'
+    case 'xiongmai': return '雄迈技术 (XM)'
+    case 'uniview': return '宇视科技 (Uniview)'
+    case 'custom': return '自定义码流'
+    default: return brand.toUpperCase()
   }
 }
 
@@ -1000,10 +1103,18 @@ const getBrandTagType = (brand?: string) => {
   if (!brand) return 'info'
   switch (brand.toLowerCase()) {
     case 'hikvision': return 'danger'
-    case 'jovision': return 'primary'
+    case 'onvif': return 'success'
+    case 'rtsp': return 'primary'
+    case 'axis': return 'warning'
+    case 'pelco': return 'danger'
+    case 'bosch': return 'primary'
+    case 'sony': return 'success'
+    case 'panasonic': return 'primary'
+    case 'samsung': return 'warning'
+    case 'vivotek': return 'success'
     case 'dahua': return 'warning'
+    case 'jovision': return 'primary'
     case 'tplink': return 'success'
-    case 'uniview': return 'warning'
     default: return 'info'
   }
 }

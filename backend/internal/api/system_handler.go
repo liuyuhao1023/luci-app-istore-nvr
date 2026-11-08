@@ -53,6 +53,15 @@ type SystemStatsResponse struct {
 	CIFSStatus     string  `json:"cifs_status"`     // 网络存储模块状态 (例如: 内核 SMB/CIFS 模块已加载)
 	RecordStrategy string  `json:"record_strategy"` // 录制策略 (例如: 原始码流直通复制 (零重编码))
 	GuardStatus    string  `json:"guard_status"`    // 存储熔断与保护状态 (例如: 已启用挂载点熔断保护与空间循环回收)
+
+	// 视频流实时上下行与输入带宽 (用户重点需求: 网络视频输入带宽160Mbps，支持最高16路输入)
+	VideoInboundMbps     float64 `json:"video_inbound_mbps"`      // 实时视频输入/下行带宽 (Mbps)
+	VideoOutboundMbps    float64 `json:"video_outbound_mbps"`     // 实时视频输出/上行带宽 (Mbps)
+	MaxVideoInboundMbps  float64 `json:"max_video_inbound_mbps"`  // 额定网络视频输入带宽 (160 Mbps)
+	VideoInboundUsagePct float64 `json:"video_inbound_usage_pct"` // 视频输入带宽占用率 %
+	MaxChannels          int     `json:"max_channels"`            // 支持最高视频输入路数 (16 路)
+	ActiveInputStreams   int     `json:"active_input_streams"`    // 当前活跃输入流路数
+	ActiveOutputStreams  int     `json:"active_output_streams"`   // 当前输出流客户端数
 }
 
 // GetStats 获取软路由真实系统资源运行指标 (杜绝模拟数据)
@@ -159,6 +168,21 @@ func (h *SystemHandler) GetStats(c *gin.Context) {
 		resp.CPUModel = fmt.Sprintf("%d核心 %s 处理器", runtime.NumCPU(), runtime.GOARCH)
 		resp.NICInfo = "虚拟适配器 (Localhost)"
 		resp.CIFSStatus = "内核 SMB/CIFS 模块已加载 (开发模拟)"
+	}
+
+	// 采集 MediaMTX 视频流上下行真实实时带宽与输入负载
+	if h.streamEngine != nil {
+		traffic := h.streamEngine.GetTrafficStats()
+		resp.VideoInboundMbps = traffic.InboundMbps
+		resp.VideoOutboundMbps = traffic.OutboundMbps
+		resp.MaxVideoInboundMbps = traffic.MaxInboundMbps
+		resp.VideoInboundUsagePct = traffic.InboundUsagePct
+		resp.MaxChannels = traffic.MaxChannels
+		resp.ActiveInputStreams = traffic.ActiveInputStreams
+		resp.ActiveOutputStreams = traffic.ActiveOutputStreams
+	} else {
+		resp.MaxVideoInboundMbps = 160.0
+		resp.MaxChannels = 16
 	}
 
 	c.JSON(http.StatusOK, gin.H{"code": 0, "data": resp})

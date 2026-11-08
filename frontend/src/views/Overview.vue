@@ -57,6 +57,82 @@
       </el-col>
     </el-row>
 
+    <!-- 视频流实时上下行与输入带宽 (用户重点需求: 网络视频输入带宽 160Mbps) -->
+    <el-card shadow="never" class="traffic-card mt-16">
+      <template #header>
+        <div class="traffic-header">
+          <div class="traffic-title-group">
+            <el-icon :size="18" color="#3b82f6"><Odometer /></el-icon>
+            <span class="traffic-title">网络视频流实时上下行吞吐量</span>
+            <el-tag size="small" type="primary" effect="plain" class="spec-tag">
+              网络视频输入带宽：160 Mbps (支持最高 16 路输入)
+            </el-tag>
+          </div>
+          <div class="traffic-header-tip">
+            <span>每路额定 ≈ 10 Mbps · 真实流媒体上下行流量计量</span>
+          </div>
+        </div>
+      </template>
+
+      <el-row :gutter="16" class="traffic-body">
+        <!-- 视频流输入 / 下行 (Inbound) -->
+        <el-col :xs="24" :sm="12" :md="12" class="traffic-col">
+          <div class="traffic-box inbound-box">
+            <div class="stream-direction">
+              <span class="stream-badge in-badge">
+                <el-icon><Bottom /></el-icon> 视频输入 (摄像头下行推流 Inbound)
+              </span>
+              <span class="stream-limit">额定上限: 160.0 Mbps</span>
+            </div>
+            <div class="stream-rate-row">
+              <span class="rate-num text-blue">{{ (stats.video_inbound_mbps || 0).toFixed(1) }}</span>
+              <span class="rate-unit">Mbps</span>
+              <span class="rate-ratio">({{ (stats.video_inbound_usage_pct || 0).toFixed(1) }}% 占用)</span>
+            </div>
+            <el-progress
+              :percentage="Math.min(100, stats.video_inbound_usage_pct || 0)"
+              :stroke-width="8"
+              :color="getInboundProgressColor(stats.video_inbound_usage_pct)"
+              :show-text="false"
+              class="traffic-progress"
+            />
+            <div class="stream-detail-row">
+              <span>● 活跃输入流: {{ stats.active_input_streams || 0 }} 路 (最高 16 路输入)</span>
+              <span>● 平均单路: {{ stats.active_input_streams > 0 ? ((stats.video_inbound_mbps || 0) / stats.active_input_streams).toFixed(2) : '0.00' }} Mbps</span>
+            </div>
+          </div>
+        </el-col>
+
+        <!-- 视频流输出 / 上行 (Outbound) -->
+        <el-col :xs="24" :sm="12" :md="12" class="traffic-col">
+          <div class="traffic-box outbound-box">
+            <div class="stream-direction">
+              <span class="stream-badge out-badge">
+                <el-icon><Top /></el-icon> 视频输出 (监视与回放上行 Outbound)
+              </span>
+              <span class="stream-limit">分发给客户端与监视大屏</span>
+            </div>
+            <div class="stream-rate-row">
+              <span class="rate-num text-green">{{ (stats.video_outbound_mbps || 0).toFixed(1) }}</span>
+              <span class="rate-unit">Mbps</span>
+              <span class="rate-ratio">({{ stats.active_output_streams || 0 }} 个推流客户端)</span>
+            </div>
+            <el-progress
+              :percentage="Math.min(100, ((stats.video_outbound_mbps || 0) / 160.0) * 100)"
+              :stroke-width="8"
+              color="#10b981"
+              :show-text="false"
+              class="traffic-progress"
+            />
+            <div class="stream-detail-row">
+              <span>● WebRTC / HLS 低延迟分发</span>
+              <span>● 原始码流零重编码推流</span>
+            </div>
+          </div>
+        </el-col>
+      </el-row>
+    </el-card>
+
     <!-- 快捷预览与近期状态 -->
     <el-row :gutter="12" class="mt-16">
       <el-col :xs="24" :sm="24" :md="16" class="panel-col">
@@ -149,7 +225,21 @@ const stats = ref({
   cifs_status: '',
   record_strategy: '原始码流直通复制 (零重编码)',
   guard_status: '已启用挂载点熔断保护与空间循环回收',
+  video_inbound_mbps: 0.0,
+  video_outbound_mbps: 0.0,
+  max_video_inbound_mbps: 160.0,
+  video_inbound_usage_pct: 0.0,
+  max_channels: 16,
+  active_input_streams: 0,
+  active_output_streams: 0,
 })
+
+const getInboundProgressColor = (pct?: number) => {
+  const val = pct || 0
+  if (val < 60) return '#3b82f6'
+  if (val < 85) return '#f59e0b'
+  return '#ef4444'
+}
 
 const quickCameras = ref<any[]>([])
 let pollTimer: any = null
@@ -190,6 +280,126 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.traffic-card {
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
+.traffic-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.traffic-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.traffic-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.spec-tag {
+  font-weight: 500;
+}
+
+.traffic-header-tip {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.traffic-box {
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stream-direction {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stream-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.in-badge {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3b82f6;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.out-badge {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.stream-limit {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.stream-rate-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.rate-num {
+  font-size: 30px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.text-blue {
+  color: #3b82f6;
+}
+
+.rate-unit {
+  font-size: 14px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.rate-ratio {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.traffic-progress {
+  margin: 4px 0 6px 0;
+}
+
+.stream-detail-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .stats-row {
   margin-bottom: 4px;
 }

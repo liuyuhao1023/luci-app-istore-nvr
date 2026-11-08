@@ -46,7 +46,85 @@ func (g *GeneralAdapter) BuildStreamURLs(camera *model.Camera, password string) 
 	brand := strings.ToLower(camera.Brand)
 	var mainPath, subPath string
 
+	ch := camera.Channel
+	if ch <= 0 {
+		ch = 1
+	}
+
 	switch brand {
+	case "hikvision":
+		mainPath = fmt.Sprintf("/Streaming/Channels/%d01", ch)
+		subPath = fmt.Sprintf("/Streaming/Channels/%d02", ch)
+	case "onvif":
+		// ONVIF 2.5 Profile S/T 标准媒体流路径
+		mainPath = "/onvif-media/media.amp?profile=profile_1"
+		subPath = "/onvif-media/media.amp?profile=profile_2"
+	case "rtsp":
+		// 标准 RTSP (RFC 2326)
+		mainPath = "/live/ch0"
+		subPath = "/live/ch1"
+	case "acti":
+		// ACTi (Axis Communications Taiwan)
+		mainPath = "/track1"
+		subPath = "/track2"
+	case "arecont":
+		// ARECONT Vision
+		mainPath = "/h264.sdp"
+		subPath = "/h264_sub.sdp"
+	case "axis":
+		// AXIS Communications
+		mainPath = "/axis-media/media.amp"
+		subPath = "/axis-media/media.amp?videocodec=h264&resolution=640x360"
+	case "bosch":
+		// BOSCH 博世安防
+		mainPath = "/rtsp_tunnel?h264=1"
+		subPath = "/rtsp_tunnel?h264=2"
+	case "brickcom":
+		// BRICKCOM 金磚通訊
+		mainPath = "/channel1"
+		subPath = "/channel2"
+	case "canon":
+		// CANON 佳能
+		mainPath = "/live/camera?camera_id=1"
+		subPath = "/live/camera?camera_id=1&sub=1"
+	case "hunt":
+		// HUNT 汉特
+		mainPath = "/live"
+		subPath = "/sub"
+	case "panasonic":
+		// PANASONIC 松下
+		mainPath = "/MediaInput/h264/stream_1"
+		subPath = "/MediaInput/h264/stream_2"
+	case "pelco":
+		// PELCO 派尔高 (施耐德电气)
+		mainPath = "/stream1"
+		subPath = "/stream2"
+	case "samsung":
+		// SAMSUNG 三星 / 韩华 Hanwha
+		mainPath = "/profile2/media.smp"
+		subPath = "/profile3/media.smp"
+	case "sanyo":
+		// SANYO 三洋
+		mainPath = "/Live"
+		subPath = "/Live_Sub"
+	case "sony":
+		// SONY 索尼
+		mainPath = "/media/video1"
+		subPath = "/media/video2"
+	case "vivotek":
+		// VIVOTEK 晶睿通訊
+		mainPath = "/live.sdp"
+		subPath = "/live2.sdp"
+	case "zavio":
+		// ZAVIO 宏视科技
+		mainPath = "/video.mp4"
+		subPath = "/video2.mp4"
+	case "dahua":
+		mainPath = fmt.Sprintf("/cam/realmonitor?channel=%d&subtype=0", ch)
+		subPath = fmt.Sprintf("/cam/realmonitor?channel=%d&subtype=1", ch)
+	case "jovision":
+		mainPath = "/live0.264"
+		subPath = "/live1.264"
 	case "tplink", "mercury", "fast":
 		mainPath = "/stream1"
 		subPath = "/stream2"
