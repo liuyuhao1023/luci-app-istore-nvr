@@ -73,13 +73,14 @@
               <span v-if="slot.camera.is_recording" class="rec-badge">
                 <span class="rec-dot"></span> REC
               </span>
+              <!-- 码流类型/离线标签 -->
               <el-tag
                 size="small"
-                :type="slot.streamType === 'main' ? 'danger' : 'info'"
+                :type="slotStatus[idx] === 'offline' ? 'info' : (slot.streamType === 'main' ? 'danger' : 'info')"
                 class="stream-tag"
-                @click.stop="toggleStreamType(slot, idx)"
+                @click.stop="slotStatus[idx] !== 'offline' && toggleStreamType(slot, idx)"
               >
-                {{ slot.streamType === 'main' ? '主码流' : '子码流' }}
+                {{ slotStatus[idx] === 'offline' ? '离线' : (slot.streamType === 'main' ? '主码流' : '子码流') }}
               </el-tag>
               <!-- 播放状态指示点 -->
               <span class="status-dot" :class="slotStatus[idx]"></span>
@@ -121,10 +122,35 @@
                 <span>正在连接视频流...</span>
               </div>
 
+              <!-- 设备离线状态层 (离线时直接展示，杜绝无限连接转圈) -->
+              <div v-if="slotStatus[idx] === 'offline'" class="video-offline">
+                <div class="offline-icon-circle">
+                  <el-icon :size="layoutCount >= 25 ? 20 : 36" color="#94a3b8"><VideoCameraFilled /></el-icon>
+                </div>
+                <div class="offline-text-group">
+                  <span class="offline-title">设备离线</span>
+                  <span v-if="layoutCount < 25" class="offline-subtitle">
+                    {{ slot.camera.ip }}{{ slot.camera.rtsp_port ? `:${slot.camera.rtsp_port}` : '' }} · 暂无信号
+                  </span>
+                </div>
+                <el-button
+                  v-if="layoutCount < 36"
+                  size="small"
+                  type="info"
+                  plain
+                  class="offline-retry-btn"
+                  :loading="testingSlotIdx === idx"
+                  @click.stop="handleManualTestSlot(idx)"
+                >
+                  <el-icon v-if="testingSlotIdx !== idx"><Refresh /></el-icon>
+                  <span>{{ layoutCount >= 25 ? '重试' : '检查连接' }}</span>
+                </el-button>
+              </div>
+
               <!-- 连接异常状态层 -->
               <div v-if="slotStatus[idx] === 'error'" class="video-error">
                 <el-icon :size="32" color="#ef4444"><Warning /></el-icon>
-                <span>视频流中断或摄像头离线</span>
+                <span>视频流中断</span>
                 <el-button size="small" type="primary" @click.stop="retrySlot(idx)">点击重试</el-button>
               </div>
             </div>
@@ -247,13 +273,14 @@ interface Slot {
   hlsUrl?: string
 }
 
-type SlotStatusType = 'init' | 'loading' | 'playing' | 'error'
+type SlotStatusType = 'init' | 'loading' | 'playing' | 'error' | 'offline'
 
 // ─── 状态 ────────────────────────────────────────────
 const cameras = ref<any[]>([])
 const slots = ref<Slot[]>([])
 const slotStatus = ref<Record<number, SlotStatusType>>({})
 const activeSlotIndex = ref<number>(0)
+const testingSlotIdx = ref<number | null>(null)
 const isFullScreen = ref(false)
 const isPseudoFullScreen = ref(false)
 const fullScreenTarget = ref<HTMLElement | null>(null)
@@ -431,13 +458,26 @@ const destroyHls = (idx: number) => {
 const loadSlotStream = async (slot: Slot, idx: number) => {
   if (!slot.camera) return
 
+  // 1. 如果摄像头明确离线，立即显示离线状态，杜绝无限连接转圈
+  if (slot.camera.is_online === false) {
+    destroyHls(idx)
+    slotStatus.value[idx] = 'offline'
+    return
+  }
+
   destroyHls(idx)
   slotStatus.value[idx] = 'loading'
 
   try {
     const res: any = await api.requestStream(slot.camera.id, slot.streamType)
     if (res.code !== 0 || !res.data) {
-      slotStatus.value[idx] = 'error'
+      slotStatus.value[idx] = 'offline'
+      return
+    }
+
+    if (res.data.is_online === false) {
+      slotStatus.value[idx] = 'offline'
+      if (slot.camera) slot.camera.is_online = false
       return
     }
 
@@ -464,14 +504,14 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         maxLiveSyncPlaybackRate: 1.15,  // 追帧时 1.15 倍速平滑赶上实时画面
         liveDurationInfinity: true,     // 无限时长直播
         highBufferWatchdogPeriod: 2,    // 缓冲区健康自检
-        manifestLoadingTimeOut: 10000,
-        manifestLoadingMaxRetry: 10,
+        manifestLoadingTimeOut: 8000,
+        manifestLoadingMaxRetry: 3,
         manifestLoadingRetryDelay: 1000,
-        levelLoadingTimeOut: 10000,
-        levelLoadingMaxRetry: 10,
+        levelLoadingTimeOut: 8000,
+        levelLoadingMaxRetry: 3,
         levelLoadingRetryDelay: 1000,
-        fragLoadingTimeOut: 10000,
-        fragLoadingMaxRetry: 10,
+        fragLoadingTimeOut: 8000,
+        fragLoadingMaxRetry: 3,
         fragLoadingRetryDelay: 1000,
       })
 
@@ -496,16 +536,26 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
       }
 
       let mediaRecoveryCount = 0
+      let manifestFailures = 0
+
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return
 
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
-            console.warn(`[slot ${idx}] 网络中断，尝试自动重连...`, data.details)
+            console.warn(`[slot ${idx}] 网络中断/未获取到视频分片:`, data.details)
             if (
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
             ) {
+              manifestFailures++
+              if (manifestFailures >= 3) {
+                console.warn(`[slot ${idx}] 连续 ${manifestFailures} 次无法获取视频流，标记设备离线`)
+                slotStatus.value[idx] = 'offline'
+                if (slot.camera) slot.camera.is_online = false
+                destroyHls(idx)
+                return
+              }
               setTimeout(() => {
                 if (hlsInstances.value[idx] === hls) {
                   hls.loadSource(hlsUrl)
@@ -534,7 +584,7 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
             }
             break
           default:
-            console.error(`[slot ${idx}] 致命异常，3 秒后自动重试自愈:`, data.details)
+            console.error(`[slot ${idx}] 播放遇到致命异常:`, data.details)
             slotStatus.value[idx] = 'error'
             setTimeout(() => {
               if (slots.value[idx]?.camera?.id === slot.camera?.id) {
@@ -555,13 +605,8 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
         if (video.currentTime > 0) slotStatus.value[idx] = 'playing'
       }
       video.onerror = () => {
-        console.warn(`[slot ${idx}] iOS 原生视频播放错误，3 秒后自愈重试...`)
-        slotStatus.value[idx] = 'error'
-        setTimeout(() => {
-          if (slots.value[idx]?.camera?.id === slot.camera?.id) {
-            loadSlotStream(slot, idx)
-          }
-        }, 3000)
+        console.warn(`[slot ${idx}] 原生视频播放错误，标记为离线...`)
+        slotStatus.value[idx] = 'offline'
       }
     } else {
       ElMessage.error('当前浏览器不支持 HLS 播放，请使用现代浏览器')
@@ -569,7 +614,7 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
     }
   } catch (e: any) {
     console.error(`[slot ${idx}] 加载视频流失败:`, e)
-    slotStatus.value[idx] = 'error'
+    slotStatus.value[idx] = 'offline'
   }
 }
 
@@ -580,6 +625,11 @@ const runPlaybackWatchdog = () => {
     const slot = slots.value[i]
     if (!slot || !slot.camera) continue
 
+    // 0. 处于 offline 状态的槽位，保持静默展示，不盲目死循环拉流
+    if (slotStatus.value[i] === 'offline') {
+      continue
+    }
+
     const video = videoRefs[i]
     if (!video) continue
 
@@ -589,23 +639,24 @@ const runPlaybackWatchdog = () => {
       watchdogMap.set(i, state)
     }
 
-    // 1. 处于 error 状态的槽位，后台定期尝试自愈拉流（约每 5 秒重试一次）
+    // 1. 处于 error 状态的槽位，后台低频尝试自愈拉流（约每 10 秒重试一次）
     if (slotStatus.value[i] === 'error') {
       state.retryCount++
-      if (state.retryCount % 2 === 0) {
-        console.warn(`[NVR Watchdog] Slot ${i} 离线中，执行自动重试拉流...`)
+      if (state.retryCount % 4 === 0) {
+        console.warn(`[NVR Watchdog] Slot ${i} 临时中断中，执行自动重试拉流...`)
         loadSlotStream(slot, i)
       }
       continue
     }
 
-    // 2. 长时间停留在 loading/init 状态的槽位自愈（超过 6 秒未启动自动重新触发拉流）
+    // 2. 长时间停留在 loading/init 状态的槽位自愈（超过 7.5 秒未启动直接判定为离线，杜绝常驻转圈）
     if (slotStatus.value[i] === 'loading' || slotStatus.value[i] === 'init') {
       state.loadingTicks = (state.loadingTicks || 0) + 1
       if (state.loadingTicks >= 3) {
-        console.warn(`[NVR Watchdog] Slot ${i} 加载超时(已达 7.5 秒)，自动重建拉流...`)
+        console.warn(`[NVR Watchdog] Slot ${i} 加载超时(已达 7.5 秒)，判定摄像头离线，停止转圈`)
         state.loadingTicks = 0
-        loadSlotStream(slot, i)
+        slotStatus.value[i] = 'offline'
+        destroyHls(i)
       }
       continue
     } else {
@@ -696,10 +747,44 @@ const handleVisibilityChange = () => {
   }
 }
 
+// ─── 手动检测槽位设备连接状态 ─────────────────────────────
+const handleManualTestSlot = async (idx: number) => {
+  const slot = slots.value[idx]
+  if (!slot || !slot.camera) return
+
+  testingSlotIdx.value = idx
+  try {
+    ElMessage.info(`正在探测 ${slot.camera.name} (${slot.camera.ip}) 连通性...`)
+    const res: any = await api.refreshCamera(slot.camera.id)
+    if (res.code === 0 && res.data && res.data.is_online) {
+      ElMessage.success(`摄像头 ${slot.camera.name} 已成功连接！正在拉取视频流...`)
+      slot.camera = res.data
+      slotStatus.value[idx] = 'loading'
+      await nextTick()
+      loadSlotStream(slot, idx)
+    } else {
+      const reason = res.data?.last_offline_reason || res.message || '网络无法到达或端口未开放'
+      ElMessage.warning(`摄像头 ${slot.camera.name} (${slot.camera.ip}) 仍处于离线状态: ${reason}`)
+      if (res.data) {
+        slot.camera = res.data
+      }
+      slotStatus.value[idx] = 'offline'
+    }
+  } catch (e: any) {
+    ElMessage.error(`检测失败: ${e.message}`)
+    slotStatus.value[idx] = 'offline'
+  } finally {
+    testingSlotIdx.value = null
+  }
+}
+
 // ─── 重试单个槽位 ─────────────────────────────────────
 const retrySlot = (idx: number) => {
   const slot = slots.value[idx]
-  if (slot?.camera) {
+  if (!slot?.camera) return
+  if (slotStatus.value[idx] === 'offline' || !slot.camera.is_online) {
+    handleManualTestSlot(idx)
+  } else {
     loadSlotStream(slot, idx)
   }
 }
@@ -897,6 +982,36 @@ const handleNativeFullScreenChange = () => {
 document.addEventListener('fullscreenchange', handleNativeFullScreenChange)
 document.addEventListener('webkitfullscreenchange', handleNativeFullScreenChange)
 
+// ─── 后台设备状态同步 (感知摄像头重新上线/离线) ──────────────
+let cameraPollTimer: any = null
+
+const syncCameraStatus = async () => {
+  try {
+    const res: any = await api.getCameras()
+    if (res.code === 0 && Array.isArray(res.data)) {
+      cameras.value = res.data
+      slots.value.forEach((s, idx) => {
+        if (!s.camera) return
+        const freshCam = res.data.find((c: any) => c.id === s.camera.id)
+        if (!freshCam) return
+
+        const wasOnline = s.camera.is_online
+        s.camera = freshCam
+
+        // 如果原本离线，现在上线了，自动唤醒拉流自愈
+        if (!wasOnline && freshCam.is_online) {
+          console.log(`[CameraSync] 槽位 #${idx + 1} 摄像头 (${freshCam.name}) 恢复上线，自动拉流`)
+          loadSlotStream(s, idx)
+        } else if (wasOnline && !freshCam.is_online) {
+          console.warn(`[CameraSync] 槽位 #${idx + 1} 摄像头 (${freshCam.name}) 已离线`)
+          slotStatus.value[idx] = 'offline'
+          destroyHls(idx)
+        }
+      })
+    }
+  } catch (_) {}
+}
+
 // ─── 初始化系统布局与摄像头绑定 ─────────────────────────
 onMounted(async () => {
   window.addEventListener('resize', updateIsMobile)
@@ -950,19 +1065,27 @@ onMounted(async () => {
         camera: matchedCam,
         streamType,
       })
-      newStatus[i] = matchedCam ? 'init' : 'init'
+      newStatus[i] = matchedCam ? (matchedCam.is_online ? 'init' : 'offline') : 'init'
     }
 
     slots.value = newSlots
     slotStatus.value = newStatus
 
     // 逐路间隔平滑拉流，对于 25/36/64 路高密度墙采用毫秒级自适应错峰，杜绝网络与解码并发拥塞
+    // 离线摄像头直接展示离线状态，不加入拉流队列，避免无限转圈
     const staggerDelay = count >= 25 ? 60 : (count > 4 ? 100 : 150)
     newSlots.forEach((s, i) => {
       if (s.camera) {
-        setTimeout(() => loadSlotStream(s, i), i * staggerDelay)
+        if (s.camera.is_online) {
+          setTimeout(() => loadSlotStream(s, i), i * staggerDelay)
+        } else {
+          slotStatus.value[i] = 'offline'
+        }
       }
     })
+
+    // 启动后台摄像头状态轮询 (每 15 秒同步一次设备在线状态)
+    cameraPollTimer = setInterval(syncCameraStatus, 15000)
   } catch (e: any) {
     console.error('加载监控布局配置失败:', e)
     ElMessage.error('加载系统监控布局失败: ' + e.message)
@@ -974,6 +1097,10 @@ onBeforeUnmount(() => {
   if (watchdogTimer) {
     clearInterval(watchdogTimer)
     watchdogTimer = null
+  }
+  if (cameraPollTimer) {
+    clearInterval(cameraPollTimer)
+    cameraPollTimer = null
   }
   watchdogMap.clear()
   window.removeEventListener('resize', updateIsMobile)
@@ -1166,6 +1293,11 @@ onBeforeUnmount(() => {
   background: #ef4444;
 }
 
+.status-dot.offline {
+  background: #64748b;
+  box-shadow: none;
+}
+
 .rec-badge {
   display: inline-flex;
   align-items: center;
@@ -1232,6 +1364,83 @@ onBeforeUnmount(() => {
   color: #94a3b8;
   font-size: 13px;
   z-index: 5;
+}
+
+/* 离线设备专属展示层 (杜绝一直显示正在连接视频流) */
+.video-offline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background: radial-gradient(circle at center, #111827 0%, #030712 100%);
+  color: #94a3b8;
+  font-size: 13px;
+  z-index: 5;
+  text-align: center;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.offline-icon-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(71, 85, 105, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  margin-bottom: 2px;
+}
+
+.grid-cell.dense .offline-icon-circle {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 0;
+}
+
+.offline-text-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.offline-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.grid-cell.dense .offline-title {
+  font-size: 11px;
+}
+
+.offline-subtitle {
+  font-size: 11px;
+  color: #64748b;
+  font-family: monospace;
+}
+
+.offline-retry-btn {
+  margin-top: 4px;
+  background: rgba(30, 41, 59, 0.8) !important;
+  border-color: rgba(71, 85, 105, 0.5) !important;
+  color: #94a3b8 !important;
+  transition: all 0.2s;
+}
+
+.offline-retry-btn:hover {
+  background: rgba(51, 65, 85, 0.9) !important;
+  color: #e2e8f0 !important;
+  border-color: #3b82f6 !important;
 }
 
 /* 空白窗口占位展示 */

@@ -221,6 +221,7 @@ func (e *StreamEngine) RequestStream(cameraID uint, streamType string, clientHos
 	// 返回前端 WebRTC 与 HLS 播放信息
 	return map[string]interface{}{
 		"camera_id":   cameraID,
+		"is_online":   cam.IsOnline,
 		"stream_type": streamType,
 		"path_name":   pathName,
 		"whep_url":    fmt.Sprintf("http://%s:8889/%s/whep", clientHost, pathName),
