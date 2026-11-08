@@ -4,9 +4,40 @@
     <div class="live-toolbar">
       <div class="toolbar-left">
         <span class="toolbar-title">实时视频监控中心</span>
-        <el-tag size="small" type="primary" class="layout-badge">
-          布局: {{ currentLayoutName }}
-        </el-tag>
+        <el-dropdown trigger="click" @command="handleQuickLayoutSwitch">
+          <el-button size="small" type="primary" plain class="layout-switch-btn">
+            <el-icon><Grid /></el-icon>
+            <span>布局: {{ currentLayoutName }}</span>
+            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu class="layout-dropdown-menu">
+              <el-dropdown-item-group title="标准监控分屏">
+                <el-dropdown-item command="1x1" :class="{ 'is-active': activeLayoutKey === '1x1' }">单画面 (1×1)</el-dropdown-item>
+                <el-dropdown-item command="2x2" :class="{ 'is-active': activeLayoutKey === '2x2' }">4 分屏 (2×2)</el-dropdown-item>
+                <el-dropdown-item command="3x3" :class="{ 'is-active': activeLayoutKey === '3x3' }">9 分屏 (3×3)</el-dropdown-item>
+                <el-dropdown-item command="4x4" :class="{ 'is-active': activeLayoutKey === '4x4' }">16 分屏 (4×4)</el-dropdown-item>
+                <el-dropdown-item command="5x5" :class="{ 'is-active': activeLayoutKey === '5x5' }">25 分屏 (5×5)</el-dropdown-item>
+                <el-dropdown-item command="6x6" :class="{ 'is-active': activeLayoutKey === '6x6' }">36 分屏 (6×6)</el-dropdown-item>
+                <el-dropdown-item command="8x8" :class="{ 'is-active': activeLayoutKey === '8x8' }">64 分屏 (8×8)</el-dropdown-item>
+              </el-dropdown-item-group>
+              <el-dropdown-item-group title="自定义 12×12 布局" v-if="customLayouts && customLayouts.length > 0">
+                <el-dropdown-item
+                  v-for="cl in customLayouts"
+                  :key="cl.id"
+                  :command="cl.id"
+                  :class="{ 'is-active': activeLayoutKey === cl.id }"
+                >
+                  {{ cl.name }} ({{ cl.slots.length }} 画面)
+                </el-dropdown-item>
+              </el-dropdown-item-group>
+              <el-dropdown-item divided command="__goto_settings">
+                <el-icon><Setting /></el-icon>
+                <span>布局管理与画布设计...</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-tag size="small" type="success" class="status-badge">
           系统就绪 {{ onlineCamerasCount }} / {{ cameras.length }} 路
         </el-tag>
@@ -1051,6 +1082,89 @@ const syncCameraStatus = async () => {
 }
 
 // ─── 初始化系统布局与摄像头绑定 ─────────────────────────
+
+const handleQuickLayoutSwitch = async (key: string) => {
+  if (key === '__goto_settings') {
+    router.push('/settings?tab=layout')
+    return
+  }
+  await applyAndSaveLayout(key)
+}
+
+const applyAndSaveLayout = async (key: string) => {
+  activeLayoutKey.value = key
+  let count = 4
+  let savedSlots: any[] = []
+
+  if (key.startsWith('custom_')) {
+    const cl = customLayouts.value.find((c) => c.id === key)
+    if (cl && Array.isArray(cl.slots)) {
+      count = cl.slots.length
+      savedSlots = cl.slots
+    }
+  } else {
+    const standardCountMap: Record<string, number> = {
+      '1x1': 1, '2x2': 4, '3x3': 9, '4x4': 16, '5x5': 25, '6x6': 36, '8x8': 64,
+    }
+    count = standardCountMap[key] || 4
+  }
+
+  layoutCount.value = count
+
+  const newSlots: Slot[] = []
+  const newStatus: Record<number, SlotStatusType> = {}
+
+  for (let i = 0; i < count; i++) {
+    let matchedCam = null
+    let streamType: 'main' | 'sub' = count === 1 ? 'main' : 'sub'
+    let x = 0, y = 0, w = 4, h = 4, id = `slot_${i}`
+
+    if (savedSlots[i]) {
+      if (savedSlots[i].camera_id) {
+        matchedCam = cameras.value.find((c) => c.id === savedSlots[i].camera_id) || null
+      }
+      if (savedSlots[i].stream_type) {
+        streamType = savedSlots[i].stream_type
+      }
+      if (savedSlots[i].x !== undefined) x = savedSlots[i].x
+      if (savedSlots[i].y !== undefined) y = savedSlots[i].y
+      if (savedSlots[i].w !== undefined) w = savedSlots[i].w
+      if (savedSlots[i].h !== undefined) h = savedSlots[i].h
+      if (savedSlots[i].id) id = savedSlots[i].id
+    } else if (i < cameras.value.length) {
+      matchedCam = cameras.value[i]
+    }
+
+    newSlots.push({
+      camera: matchedCam,
+      streamType,
+      x,
+      y,
+      w,
+      h,
+      id,
+    })
+    newStatus[i] = matchedCam ? (matchedCam.is_online ? 'init' : 'offline') : 'init'
+  }
+
+  slots.value = newSlots
+  slotStatus.value = newStatus
+
+  try {
+    await api.saveLayout({
+      active_layout: key,
+      active_count: count,
+      custom_layouts: customLayouts.value,
+      fit_mode: fitMode.value,
+    })
+    ElMessage.success(`已切换至: ${currentLayoutName.value}`)
+  } catch (e) {
+    console.warn('保存布局设置失败', e)
+  }
+
+  refreshAllStreams()
+}
+
 onMounted(async () => {
   window.addEventListener('resize', updateIsMobile)
   document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -1097,7 +1211,7 @@ onMounted(async () => {
 
     for (let i = 0; i < count; i++) {
       let matchedCam = null
-      let streamType: 'main' | 'sub' = 'main'
+      let streamType: 'main' | 'sub' = count === 1 ? 'main' : 'sub'
       let x = 0, y = 0, w = 4, h = 4, id = `slot_${i}`
 
       if (savedSlots[i]) {

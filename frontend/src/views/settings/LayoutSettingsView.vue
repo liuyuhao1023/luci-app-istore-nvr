@@ -671,9 +671,11 @@ const clearAllStandardSlots = () => {
 }
 
 // 自定义布局操作
-const setActiveCustomLayout = (id: string) => {
+const setActiveCustomLayout = async (id: string) => {
   activeLayoutKey.value = id
-  ElMessage.success('已设为实时监控激活布局！')
+  currentCustomLayoutId.value = id
+  await handleSave()
+  ElMessage.success('已成功设为实时监控当前布局并自动保存！')
 }
 
 const handleCreateCustomLayout = () => {

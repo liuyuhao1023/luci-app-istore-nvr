@@ -156,7 +156,7 @@ func (e *StreamEngine) ensureMediaMTX() {
 	// 生成基础配置 (开启 API, WebRTC, HLS, RTSP)
 	confContent := fmt.Sprintf(`logLevel: info
 logDestinations: [stdout]
-writeQueueSize: 2048
+writeQueueSize: 8192
 
 api: yes
 apiAddress: 127.0.0.1:9997
@@ -188,7 +188,7 @@ srt: no
 paths:
   all:
     name: ~^.*$
-    rtspTransport: automatic
+    rtspTransport: tcp
     rtspAnyPort: yes
 `, hostsYaml)
 	_ = os.WriteFile(confPath, []byte(confContent), 0644)
@@ -325,7 +325,7 @@ func (e *StreamEngine) registerPathToMediaMTX(pathName, rtspSource string) error
 	config := MediaMTXPathConfig{
 		Source:         rtspSource,
 		SourceOnDemand: false, // 核心优化：iStoreOS 常驻后台拉流！MediaMTX 24小时保持 RTSP 连通，杜绝首屏打开时按需拉流握手延迟与 404
-		RTSPTransport:  "automatic",
+		RTSPTransport:  "tcp",
 		RTSPAnyPort:    true,
 	}
 
