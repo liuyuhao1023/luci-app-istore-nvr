@@ -432,14 +432,21 @@ const testChannel = async (channel: 'wechat' | 'webhook' | 'email') => {
   if (channel === 'email') testingEmail.value = true
 
   try {
-    const res: any = await api.testNotification(channel)
-    if (res.code === 0 && res.success) {
-      ElMessage.success(res.message || '测试消息发送成功')
+    // 携带当前表单输入的配置数据，支持无需先点保存即可测试，测试成功后后端自动同步入库
+    const res: any = await api.testNotification({
+      channel,
+      ...notifyForm.value,
+    })
+    if (res.data?.code === 0 && res.data?.success) {
+      ElMessage.success(res.data.message || '测试消息发送成功！')
+      if (channel === 'wechat') notifyForm.value.wechat_enabled = true
+      if (channel === 'webhook') notifyForm.value.generic_webhook_enabled = true
+      if (channel === 'email') notifyForm.value.smtp_enabled = true
     } else {
-      ElMessage.warning(res.message || '测试失败，请检查配置')
+      ElMessage.warning(res.data?.message || '测试未能送达，请检查填写的地址或网络')
     }
   } catch (e: any) {
-    ElMessage.error('请求失败: ' + e.message)
+    ElMessage.error('测试请求异常: ' + (e.response?.data?.message || e.message))
   } finally {
     testingWechat.value = false
     testingWebhook.value = false

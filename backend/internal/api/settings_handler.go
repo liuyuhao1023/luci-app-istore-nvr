@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -298,39 +299,56 @@ func (h *SettingsHandler) GetNotifications(c *gin.Context) {
 }
 
 type SaveNotificationRequest struct {
-	WechatWebhookURL      string `json:"wechat_webhook_url"`
-	WechatEnabled         bool   `json:"wechat_enabled"`
-	GenericWebhookURL     string `json:"generic_webhook_url"`
-	GenericWebhookEnabled bool   `json:"generic_webhook_enabled"`
-	SmtpHost              string `json:"smtp_host"`
-	SmtpPort              int    `json:"smtp_port"`
-	SmtpUser              string `json:"smtp_user"`
-	SmtpPassword          string `json:"smtp_password"` // 传空表示不变更原有密码
-	SmtpFrom              string `json:"smtp_from"`
-	SmtpTo                string `json:"smtp_to"`
-	SmtpEnabled           bool   `json:"smtp_enabled"`
+	WechatWebhookURL      string      `json:"wechat_webhook_url"`
+	WechatEnabled         bool        `json:"wechat_enabled"`
+	GenericWebhookURL     string      `json:"generic_webhook_url"`
+	GenericWebhookEnabled bool        `json:"generic_webhook_enabled"`
+	SmtpHost              string      `json:"smtp_host"`
+	SmtpPort              interface{} `json:"smtp_port"`
+	SmtpUser              string      `json:"smtp_user"`
+	SmtpPassword          string      `json:"smtp_password"`
+	SmtpFrom              string      `json:"smtp_from"`
+	SmtpTo                string      `json:"smtp_to"`
+	SmtpEnabled           bool        `json:"smtp_enabled"`
 }
 
-// SaveNotifications 保存通知渠道配置
+func parsePortInt(val interface{}, defaultPort int) int {
+	if val == nil {
+		return defaultPort
+	}
+	switch v := val.(type) {
+	case int:
+		if v > 0 { return v }
+	case float64:
+		if v > 0 { return int(v) }
+	case string:
+		if s, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && s > 0 {
+			return s
+		}
+	}
+	return defaultPort
+}
+
+// SaveNotifications 保存通知配置
 func (h *SettingsHandler) SaveNotifications(c *gin.Context) {
 	var req SaveNotificationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "参数格式错误"})
+		c.JSON(http.StatusOK, gin.H{"code": 400, "message": "配置参数解析失败: " + err.Error()})
 		return
 	}
 
 	var conf model.NotificationConfig
 	_ = h.db.First(&conf).Error
 
-	conf.WechatWebhookURL = req.WechatWebhookURL
+	conf.WechatWebhookURL = strings.TrimSpace(req.WechatWebhookURL)
 	conf.WechatEnabled = req.WechatEnabled
-	conf.GenericWebhookURL = req.GenericWebhookURL
+	conf.GenericWebhookURL = strings.TrimSpace(req.GenericWebhookURL)
 	conf.GenericWebhookEnabled = req.GenericWebhookEnabled
-	conf.SmtpHost = req.SmtpHost
-	conf.SmtpPort = req.SmtpPort
-	conf.SmtpUser = req.SmtpUser
-	conf.SmtpFrom = req.SmtpFrom
-	conf.SmtpTo = req.SmtpTo
+	conf.SmtpHost = strings.TrimSpace(req.SmtpHost)
+	conf.SmtpPort = parsePortInt(req.SmtpPort, 465)
+	conf.SmtpUser = strings.TrimSpace(req.SmtpUser)
+	conf.SmtpFrom = strings.TrimSpace(req.SmtpFrom)
+	conf.SmtpTo = strings.TrimSpace(req.SmtpTo)
 	conf.SmtpEnabled = req.SmtpEnabled
 	conf.UpdatedAt = time.Now()
 
@@ -344,18 +362,26 @@ func (h *SettingsHandler) SaveNotifications(c *gin.Context) {
 		_ = h.db.Save(&conf).Error
 	}
 
-	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "通知渠道配置已保存"})
+	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "通知通道配置已成功保存"})
 }
 
 type TestNotificationRequest struct {
-	Channel string `json:"channel"` // 'wechat' | 'webhook' | 'email'
+	Channel           string      `json:"channel"` // 'wechat' | 'webhook' | 'email'
+	WechatWebhookURL  string      `json:"wechat_webhook_url"`
+	GenericWebhookURL string      `json:"generic_webhook_url"`
+	SmtpHost          string      `json:"smtp_host"`
+	SmtpPort          interface{} `json:"smtp_port"`
+	SmtpUser          string      `json:"smtp_user"`
+	SmtpPassword      string      `json:"smtp_password"`
+	SmtpFrom          string      `json:"smtp_from"`
+	SmtpTo            string      `json:"smtp_to"`
 }
 
-// TestNotification 发送真实测试通知
+// TestNotification 真实发送测试通知
 func (h *SettingsHandler) TestNotification(c *gin.Context) {
 	var req TestNotificationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "请求错误"})
+		c.JSON(http.StatusOK, gin.H{"code": 400, "success": false, "message": "请求格式有误"})
 		return
 	}
 
@@ -366,76 +392,128 @@ func (h *SettingsHandler) TestNotification(c *gin.Context) {
 
 	switch req.Channel {
 	case "wechat":
-		if conf.WechatWebhookURL == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "请先配置企业微信群机器人 Webhook 地址"})
+		targetURL := strings.TrimSpace(req.WechatWebhookURL)
+		if targetURL == "" {
+			targetURL = conf.WechatWebhookURL
+		}
+		if targetURL == "" {
+			c.JSON(http.StatusOK, gin.H{"code": 400, "success": false, "message": "请先输入或配置企业微信群机器人 Webhook 地址"})
 			return
 		}
+
 		body := map[string]interface{}{
 			"msgtype": "text",
 			"text": map[string]string{
-				"content": fmt.Sprintf("【专业 VMS 视频监控系统】通知通道测试\n时间：%s\n状态：通道连接正常，具备实时事件告警推送能力！", testTime),
+				"content": fmt.Sprintf("【专业 VMS 视频监控管理系统】通知链路测试\n时间：%s\n状态：企业微信机器人 Webhook 测试成功！系统已就绪实时告警分发。", testTime),
 			},
 		}
 		buf, _ := json.Marshal(body)
-		resp, err := http.Post(conf.WechatWebhookURL, "application/json", bytes.NewBuffer(buf))
+		client := http.Client{Timeout: 8 * time.Second}
+		resp, err := client.Post(targetURL, "application/json", bytes.NewBuffer(buf))
 		if err != nil {
-			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "请求企业微信机器人失败: " + err.Error()})
+			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "企业微信网络握手失败: " + err.Error()})
 			return
 		}
 		defer resp.Body.Close()
-		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": fmt.Sprintf("测试消息已发送，企业微信返回 HTTP %d", resp.StatusCode)})
+		respBytes, _ := io.ReadAll(resp.Body)
+
+		var wxResp struct {
+			ErrCode int    `json:"errcode"`
+			ErrMsg  string `json:"errmsg"`
+		}
+		_ = json.Unmarshal(respBytes, &wxResp)
+		if wxResp.ErrCode != 0 {
+			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": fmt.Sprintf("企微接口返回错误: %s (代码 %d)", wxResp.ErrMsg, wxResp.ErrCode)})
+			return
+		}
+
+		// 自动更新入库
+		conf.WechatWebhookURL = targetURL
+		conf.WechatEnabled = true
+		conf.UpdatedAt = time.Now()
+		if conf.ID == 0 {
+			h.db.Create(&conf)
+		} else {
+			h.db.Save(&conf)
+		}
+
+		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": "测试消息已成功送达企业微信群！"})
 
 	case "webhook":
-		if conf.GenericWebhookURL == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "请先配置通用 Webhook 地址"})
+		targetURL := strings.TrimSpace(req.GenericWebhookURL)
+		if targetURL == "" {
+			targetURL = conf.GenericWebhookURL
+		}
+		if targetURL == "" {
+			c.JSON(http.StatusOK, gin.H{"code": 400, "success": false, "message": "请先输入通用 Webhook 接收端点地址"})
 			return
 		}
+
 		body := map[string]interface{}{
 			"event":     "test_alarm",
-			"system":    "OpenWrt NVR VMS",
+			"system":    "VMS Video Surveillance",
 			"timestamp": time.Now().Unix(),
-			"message":   "VMS 通用 Webhook 告警链路测试正常",
+			"message":   "VMS 视频监控通用 Webhook 告警链路测试成功",
 		}
 		buf, _ := json.Marshal(body)
-		client := http.Client{Timeout: 5 * time.Second}
-		resp, err := client.Post(conf.GenericWebhookURL, "application/json", bytes.NewBuffer(buf))
+		client := http.Client{Timeout: 8 * time.Second}
+		resp, err := client.Post(targetURL, "application/json", bytes.NewBuffer(buf))
 		if err != nil {
-			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "Webhook 推送失败: " + err.Error()})
+			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "Webhook 请求失败: " + err.Error()})
 			return
 		}
 		defer resp.Body.Close()
-		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": fmt.Sprintf("Webhook 响应成功 (HTTP %d)", resp.StatusCode)})
+
+		conf.GenericWebhookURL = targetURL
+		conf.GenericWebhookEnabled = true
+		conf.UpdatedAt = time.Now()
+		if conf.ID == 0 {
+			h.db.Create(&conf)
+		} else {
+			h.db.Save(&conf)
+		}
+
+		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": fmt.Sprintf("Webhook 握手成功 (HTTP %d)", resp.StatusCode)})
 
 	case "email":
-		if conf.SmtpHost == "" || conf.SmtpFrom == "" || conf.SmtpTo == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "请完整配置 SMTP 服务器、发件人及收件人邮箱"})
-			return
-		}
-		// 校验与解密密码
-		var plainPass string
-		if conf.SmtpPassEnc != "" {
+		smtpHost := strings.TrimSpace(req.SmtpHost)
+		if smtpHost == "" { smtpHost = conf.SmtpHost }
+		smtpPort := parsePortInt(req.SmtpPort, conf.SmtpPort)
+		if smtpPort == 0 { smtpPort = 465 }
+		smtpUser := strings.TrimSpace(req.SmtpUser)
+		if smtpUser == "" { smtpUser = conf.SmtpUser }
+		smtpFrom := strings.TrimSpace(req.SmtpFrom)
+		if smtpFrom == "" { smtpFrom = conf.SmtpFrom }
+		smtpTo := strings.TrimSpace(req.SmtpTo)
+		if smtpTo == "" { smtpTo = conf.SmtpTo }
+
+		plainPass := req.SmtpPassword
+		if plainPass == "" && conf.SmtpPassEnc != "" {
 			plainPass, _ = utils.DecryptPassword(conf.SmtpPassEnc)
 		}
-		auth := smtp.PlainAuth("", conf.SmtpUser, plainPass, conf.SmtpHost)
-		msg := []byte(fmt.Sprintf("To: %s\r\nSubject: 【VMS监控系统】邮件告警测试\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n专业 VMS 视频监控管理系统邮件告警测试成功！\r\n时间：%s", conf.SmtpTo, testTime))
-		addr := fmt.Sprintf("%s:%d", conf.SmtpHost, conf.SmtpPort)
+
+		if smtpHost == "" || smtpFrom == "" || smtpTo == "" {
+			c.JSON(http.StatusOK, gin.H{"code": 400, "success": false, "message": "请先完整填写 SMTP 服务器地址、发件人及收件人邮箱"})
+			return
+		}
+
+		auth := smtp.PlainAuth("", smtpUser, plainPass, smtpHost)
+		msg := []byte(fmt.Sprintf("To: %s\r\nSubject: 【VMS】视频监控系统邮件告警测试\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n专业 VMS 视频监控管理系统邮件告警测试通过！\r\n测试时间：%s", smtpTo, testTime))
+		addr := fmt.Sprintf("%s:%d", smtpHost, smtpPort)
 
 		var err error
-		if conf.SmtpPort == 465 {
-			// SSL/TLS 直连
-			tlsconfig := &tls.Config{InsecureSkipVerify: true, ServerName: conf.SmtpHost}
+		if smtpPort == 465 {
+			tlsconfig := &tls.Config{InsecureSkipVerify: true, ServerName: smtpHost}
 			conn, dialErr := tls.Dial("tcp", addr, tlsconfig)
 			if dialErr != nil {
-				c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "TLS连接SMTP服务器失败: " + dialErr.Error()})
+				c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "TLS连接 SMTP 服务器失败: " + dialErr.Error()})
 				return
 			}
-			client, clientErr := smtp.NewClient(conn, conf.SmtpHost)
+			client, clientErr := smtp.NewClient(conn, smtpHost)
 			if clientErr == nil {
-				if auth != nil {
-					_ = client.Auth(auth)
-				}
-				_ = client.Mail(conf.SmtpFrom)
-				_ = client.Rcpt(conf.SmtpTo)
+				if auth != nil { _ = client.Auth(auth) }
+				_ = client.Mail(smtpFrom)
+				_ = client.Rcpt(smtpTo)
 				w, _ := client.Data()
 				if w != nil {
 					_, _ = w.Write(msg)
@@ -446,21 +524,36 @@ func (h *SettingsHandler) TestNotification(c *gin.Context) {
 				err = clientErr
 			}
 		} else {
-			err = smtp.SendMail(addr, auth, conf.SmtpFrom, []string{conf.SmtpTo}, msg)
+			err = smtp.SendMail(addr, auth, smtpFrom, []string{smtpTo}, msg)
 		}
 
 		if err != nil {
-			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "邮件发送失败: " + err.Error()})
+			c.JSON(http.StatusOK, gin.H{"code": 500, "success": false, "message": "邮件投递失败: " + err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": "测试邮件已成功投递至 " + conf.SmtpTo})
+
+		conf.SmtpHost = smtpHost
+		conf.SmtpPort = smtpPort
+		conf.SmtpUser = smtpUser
+		conf.SmtpFrom = smtpFrom
+		conf.SmtpTo = smtpTo
+		conf.SmtpEnabled = true
+		if req.SmtpPassword != "" {
+			conf.SmtpPassEnc, _ = utils.EncryptPassword(req.SmtpPassword)
+		}
+		conf.UpdatedAt = time.Now()
+		if conf.ID == 0 {
+			h.db.Create(&conf)
+		} else {
+			h.db.Save(&conf)
+		}
+
+		c.JSON(http.StatusOK, gin.H{"code": 0, "success": true, "message": "测试告警邮件已成功发送至 " + smtpTo})
 
 	default:
-		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "未知测试渠道"})
+		c.JSON(http.StatusOK, gin.H{"code": 400, "success": false, "message": "未知通知渠道"})
 	}
 }
-
-// ─── 4. 服务器与服务节点管理 ────────────────────────────────────
 
 // GetNodes 获取所有真实服务节点状态
 func (h *SettingsHandler) GetNodes(c *gin.Context) {

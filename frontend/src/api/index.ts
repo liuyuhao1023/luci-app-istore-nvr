@@ -189,8 +189,9 @@ export default {
   saveNotificationConfig(data: any) {
     return api.post('/settings/notifications', data)
   },
-  testNotification(channel: 'wechat' | 'webhook' | 'email') {
-    return api.post('/settings/notifications/test', { channel })
+  testNotification(data: any) {
+    const payload = typeof data === 'string' ? { channel: data } : data
+    return api.post('/settings/notifications/test', payload)
   },
   getServerNodes() {
     return api.get('/settings/nodes')
