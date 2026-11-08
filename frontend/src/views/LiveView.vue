@@ -636,10 +636,13 @@ const loadSlotStream = async (slot: Slot, idx: number) => {
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
             ) {
               manifestFailures++
-              if (manifestFailures >= 3) {
-                slotStatus.value[idx] = 'offline'
-                if (slot.camera) slot.camera.is_online = false
-                destroyHls(idx)
+              if (manifestFailures >= 10) {
+                slotStatus.value[idx] = 'error'
+                setTimeout(() => {
+                  if (slots.value[idx]?.camera?.id === slot.camera?.id) {
+                    loadSlotStream(slot, idx)
+                  }
+                }, 3000)
                 return
               }
               setTimeout(() => {
@@ -729,10 +732,9 @@ const runPlaybackWatchdog = () => {
 
     if (slotStatus.value[i] === 'loading' || slotStatus.value[i] === 'init') {
       state.loadingTicks = (state.loadingTicks || 0) + 1
-      if (state.loadingTicks >= 3) {
+      if (state.loadingTicks >= 5) {
         state.loadingTicks = 0
-        slotStatus.value[i] = 'offline'
-        destroyHls(i)
+        loadSlotStream(slot, i)
       }
       continue
     } else {

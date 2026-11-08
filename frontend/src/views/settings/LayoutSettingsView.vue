@@ -1002,7 +1002,8 @@ const confirmPickerSelection = () => {
   }
 
   pickerVisible.value = false
-  ElMessage.success('已绑定摄像头')
+  handleSave()
+  ElMessage.success('已绑定摄像头并自动保存生效！')
 }
 
 const handleSave = async () => {
