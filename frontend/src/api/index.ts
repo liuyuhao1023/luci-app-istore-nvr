@@ -75,7 +75,7 @@ export default {
     return api.post(`/storages/${id}/mount`)
   },
 
-  // 3. 录像接口
+  // 3. 录像管理体系 (7大录像模式、6大回放模式、3大备份模式)
   getGlobalRecord() {
     return api.get('/record/global')
   },
@@ -84,6 +84,39 @@ export default {
   },
   queryRecordings(params: any) {
     return api.get('/record/query', { params })
+  },
+  addRecordTag(data: { record_id: number; tag_name: string; color?: string; notes?: string }) {
+    return api.post('/record/tag', data)
+  },
+  getRecordTags() {
+    return api.get('/record/tags')
+  },
+  deleteRecordTag(id: number) {
+    return api.delete(`/record/tag/${id}`)
+  },
+  createRecordClip(data: { camera_id: number; start_time: string; end_time: string; clip_name?: string; notes?: string; tag?: string }) {
+    return api.post('/record/clip', data)
+  },
+  createRecordBackup(data: { type: string; camera_id?: number; start_time?: string; end_time?: string; event_type?: string; notes?: string }) {
+    return api.post('/record/backup', data)
+  },
+  getRecordBackups() {
+    return api.get('/record/backup/list')
+  },
+  getRecordPlans() {
+    return api.get('/record/plans')
+  },
+  saveRecordPlan(data: any) {
+    return api.post('/record/plan', data)
+  },
+  toggleManualRecord(data: { camera_id: number; enabled: boolean; duration_minutes?: number }) {
+    return api.post('/record/manual/toggle', data)
+  },
+  getRecordLogs(cameraId?: number) {
+    return api.get('/record/logs', { params: { camera_id: cameraId } })
+  },
+  scanExternalFiles() {
+    return api.get('/record/external/scan')
   },
 
   // 4. 流媒体

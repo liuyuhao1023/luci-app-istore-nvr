@@ -57,12 +57,23 @@ func SetupRouter(
 		apiGroup.DELETE("/storages/:id", storageHandler.DeleteStorage)
 		apiGroup.POST("/storages/:id/mount", storageHandler.MountSMB)
 
-		// 3. 录像检索与全局开关
+		// 3. 录像管理体系 (7大录像模式、6大回放模式、3大备份模式)
 		recHandler := NewRecordHandler(db, re)
 		apiGroup.GET("/record/global", recHandler.GetGlobalRecordSwitch)
 		apiGroup.POST("/record/global", recHandler.SetGlobalRecordSwitch)
 		apiGroup.GET("/record/query", recHandler.QueryRecordings)
 		apiGroup.GET("/record/download/:id", recHandler.DownloadRecording)
+		apiGroup.POST("/record/tag", recHandler.AddOrUpdateTag)
+		apiGroup.GET("/record/tags", recHandler.GetTags)
+		apiGroup.DELETE("/record/tag/:id", recHandler.DeleteTag)
+		apiGroup.POST("/record/clip", recHandler.CreateClip)
+		apiGroup.POST("/record/backup", recHandler.CreateBackup)
+		apiGroup.GET("/record/backup/list", recHandler.GetBackupList)
+		apiGroup.GET("/record/plans", recHandler.GetRecordPlans)
+		apiGroup.POST("/record/plan", recHandler.SaveRecordPlan)
+		apiGroup.POST("/record/manual/toggle", recHandler.ToggleManualRecord)
+		apiGroup.GET("/record/logs", recHandler.GetRecordLogs)
+		apiGroup.GET("/record/external/scan", recHandler.ScanExternalFiles)
 
 		// 4. 实时流代理请求
 		streamHandler := NewStreamHandler(se)

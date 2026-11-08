@@ -4,13 +4,19 @@ import (
 	"time"
 )
 
-// RecordMode 录像模式
+// RecordMode 录像模式 (涵盖手动录像、定时录像、事件录像、移动侦测录像、报警录像、动测或报警、动测且报警、持续录像、关闭)
 type RecordMode string
 
 const (
-	RecordModeDisabled   RecordMode = "disabled"   // 关闭录像
-	RecordModeContinuous RecordMode = "continuous" // 持续录像
-	RecordModeScheduled  RecordMode = "scheduled"  // 定时录像
+	RecordModeDisabled       RecordMode = "disabled"         // 关闭录像
+	RecordModeManual         RecordMode = "manual"           // 手动录像 (用户自定义设定录制时段或即时启停)
+	RecordModeScheduled      RecordMode = "scheduled"        // 定时录像 (预设时间段到达开始，到达停止)
+	RecordModeEvent          RecordMode = "event"            // 事件录像 (人形移动、声音等特定事件触发)
+	RecordModeMotion         RecordMode = "motion"           // 移动侦测录像 (画面动态变化时录像，静止不录)
+	RecordModeAlarm          RecordMode = "alarm"            // 报警录像 (物体移动或触动外部报警开关量)
+	RecordModeMotionOrAlarm  RecordMode = "motion_or_alarm"  // 动测或报警录像 (移动侦测或开关量报警任一发生触发)
+	RecordModeMotionAndAlarm RecordMode = "motion_and_alarm" // 动测且报警录像 (移动侦测和开关量报警同时发生触发)
+	RecordModeContinuous     RecordMode = "continuous"       // 全时录像 (持续录制)
 )
 
 // StreamTransport RTSP传输协议
@@ -56,6 +62,10 @@ type Camera struct {
 	StorageID        uint            `json:"storage_id" gorm:"default:1"`            // 分配的存储位置ID (关联 Storage 表)
 	RetentionDays    int             `json:"retention_days" gorm:"default:7"`        // 录像保留天数
 	SegmentMinutes   int             `json:"segment_minutes" gorm:"default:5"`       // 录像单段时长(分钟)
+	PreRecordSec     int             `json:"pre_record_sec" gorm:"default:5"`        // 预录时间(秒)
+	PostRecordSec    int             `json:"post_record_sec" gorm:"default:15"`      // 延录时间(秒)
+	ManualRecording  bool            `json:"manual_recording" gorm:"default:false"`  // 手动即时录像开关状态
+	ManualExpireAt   *time.Time      `json:"manual_expire_at"`                       // 手动录像截止时间戳
 
 	// 运行状态
 	IsOnline         bool            `json:"is_online" gorm:"default:false"`         // 在线状态

@@ -103,7 +103,7 @@
           <el-menu-item-group title="录像与存储">
             <el-menu-item index="/playback">
               <el-icon><Film /></el-icon>
-              <span>录像检索与回放</span>
+              <span>录像管理与多模式回放</span>
             </el-menu-item>
             <el-menu-item index="/storage">
               <el-icon><Coin /></el-icon>
