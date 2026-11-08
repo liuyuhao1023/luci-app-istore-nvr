@@ -168,6 +168,18 @@ func (h *HikvisionAdapter) FetchDeviceInfo(camera *model.Camera, password string
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		if strings.Contains(string(body), "lock") {
+			var lockXML struct {
+				LockStatus string `xml:"lockStatus"`
+				UnlockTime string `xml:"unlockTime"`
+			}
+			if xml.Unmarshal(body, &lockXML) == nil && lockXML.LockStatus == "lock" {
+				return nil, fmt.Errorf("账号被海康安全机制临时锁定 (剩余解锁: %s秒)，密码错误", lockXML.UnlockTime)
+			}
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("密码错误或未授权 (HTTP 401)")
+		}
 		return nil, fmt.Errorf("ISAPI 响应状态码异常: %d", resp.StatusCode)
 	}
 

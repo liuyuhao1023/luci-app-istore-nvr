@@ -399,8 +399,10 @@ func (s *CameraService) TestAndRefreshStatus(id uint) (*model.Camera, error) {
 	if info.FrameRate > 0 {
 		cam.FrameRate = info.FrameRate
 	}
+	portChanged := false
 	if info.RTSPPort > 0 && info.RTSPPort != cam.RTSPPort {
 		cam.RTSPPort = info.RTSPPort
+		portChanged = true
 	}
 	if cam.MainStreamURL == "" && info.MainStreamURL != "" {
 		cam.MainStreamURL = info.MainStreamURL
@@ -411,8 +413,8 @@ func (s *CameraService) TestAndRefreshStatus(id uint) (*model.Camera, error) {
 
 	s.db.Save(&cam)
 
-	// 若之前离线、现已恢复，或检测到配置更新，触发在线与流媒体回调
-	if (wasOffline || info.RTSPPort > 0) && s.onCameraOnline != nil {
+	// 若之前离线、现已恢复，或检测到端口变更，才触发流媒体重注回调，避免每 30 秒心跳无故重启全量正常推流
+	if (wasOffline || portChanged) && s.onCameraOnline != nil {
 		s.onCameraOnline(&cam)
 	}
 
