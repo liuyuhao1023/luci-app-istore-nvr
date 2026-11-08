@@ -6,6 +6,10 @@ PORT = 22
 USER = 'root'
 PASS = 'Abc18928712837'
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCAL_BINARY = os.path.join(BASE_DIR, 'backend', 'istore-nvr')
+LOCAL_DIST = os.path.join(BASE_DIR, 'backend', 'dist')
+
 def deploy():
     print('Connecting to router', ROUTER_IP, '...')
     ssh = paramiko.SSHClient()
@@ -18,15 +22,14 @@ def deploy():
 
     sftp = ssh.open_sftp()
 
-    print('Uploading istore-nvr binary to /tmp/nvr-manager...')
-    sftp.put(r'd:\监控开发\backend\istore-nvr', '/tmp/nvr-manager')
+    print(f'Uploading istore-nvr binary from {LOCAL_BINARY} to /tmp/nvr-manager...')
+    sftp.put(LOCAL_BINARY, '/tmp/nvr-manager')
 
-    print('Uploading frontend dist to /usr/share/nvr-manager/dist...')
-    local_dist = r'd:\监控开发\backend\dist'
+    print(f'Uploading frontend dist from {LOCAL_DIST} to /usr/share/nvr-manager/dist...')
     remote_base = '/usr/share/nvr-manager/dist'
 
-    for root, dirs, files in os.walk(local_dist):
-        rel_dir = os.path.relpath(root, local_dist).replace('\\', '/')
+    for root, dirs, files in os.walk(LOCAL_DIST):
+        rel_dir = os.path.relpath(root, LOCAL_DIST).replace('\\', '/')
         remote_sub = remote_base if rel_dir == '.' else remote_base + '/' + rel_dir
         try:
             sftp.mkdir(remote_sub)

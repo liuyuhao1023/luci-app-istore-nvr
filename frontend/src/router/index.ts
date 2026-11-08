@@ -4,7 +4,7 @@ import LiveView from '../views/LiveView.vue'
 import Cameras from '../views/Cameras.vue'
 import Playback from '../views/Playback.vue'
 import Storage from '../views/Storage.vue'
-import LayoutSettings from '../views/LayoutSettings.vue'
+import SettingsLayout from '../views/settings/SettingsLayout.vue'
 
 const routes = [
   { path: '/', name: 'Overview', component: Overview },
@@ -12,7 +12,7 @@ const routes = [
   { path: '/cameras', name: 'Cameras', component: Cameras },
   { path: '/playback', name: 'Playback', component: Playback },
   { path: '/storage', name: 'Storage', component: Storage },
-  { path: '/settings', name: 'LayoutSettings', component: LayoutSettings },
+  { path: '/settings', name: 'Settings', component: SettingsLayout },
 ]
 
 const router = createRouter({

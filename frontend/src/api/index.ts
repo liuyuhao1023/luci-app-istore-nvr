@@ -148,4 +148,75 @@ export default {
   resetLayout() {
     return api.post('/system/layout/reset')
   },
+
+  // 7. 专业 VMS 系统设置全模块接口
+  getAllSettings() {
+    return api.get('/settings/all')
+  },
+  savePlayback(data: any) {
+    return api.post('/settings/playback', data)
+  },
+  saveAppearance(data: any) {
+    return api.post('/settings/appearance', data)
+  },
+  getCameraGroups() {
+    return api.get('/settings/groups')
+  },
+  saveCameraGroup(data: any) {
+    return api.post('/settings/groups', data)
+  },
+  deleteCameraGroup(id: number) {
+    return api.delete(`/settings/groups/${id}`)
+  },
+  getAlarmRules() {
+    return api.get('/settings/alarms/rules')
+  },
+  saveAlarmRule(data: any) {
+    return api.post('/settings/alarms/rules', data)
+  },
+  deleteAlarmRule(id: number) {
+    return api.delete(`/settings/alarms/rules/${id}`)
+  },
+  getAlarmHistory(params?: any) {
+    return api.get('/settings/alarms/history', { params })
+  },
+  clearAlarmHistory() {
+    return api.post('/settings/alarms/clear')
+  },
+  getNotificationConfig() {
+    return api.get('/settings/notifications')
+  },
+  saveNotificationConfig(data: any) {
+    return api.post('/settings/notifications', data)
+  },
+  testNotification(channel: 'wechat' | 'webhook' | 'email') {
+    return api.post('/settings/notifications/test', { channel })
+  },
+  getServerNodes() {
+    return api.get('/settings/nodes')
+  },
+  runDiagnostics() {
+    return api.get('/settings/diagnostics/run')
+  },
+  getSystemLogs(params?: any) {
+    return api.get('/settings/logs', { params })
+  },
+  exportConfig() {
+    return api.get('/settings/config/export')
+  },
+  importConfig(data: any) {
+    return api.post('/settings/config/import', data)
+  },
+  createBackupSnapshot(data: { name: string; description?: string }) {
+    return api.post('/settings/config/backup', data)
+  },
+  listBackupSnapshots() {
+    return api.get('/settings/config/backups')
+  },
+  restoreBackupSnapshot(id: number) {
+    return api.post(`/settings/config/restore/${id}`)
+  },
+  restartService() {
+    return api.post('/settings/service/restart')
+  },
 }

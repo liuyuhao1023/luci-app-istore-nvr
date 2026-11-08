@@ -324,3 +324,25 @@ func (e *RecordEngine) QueryRecordings(cameraID uint, start, end time.Time) ([]m
 	err := query.Order("start_time asc").Find(&records).Error
 	return records, err
 }
+
+// GetStatus 获取当前录像引擎状态与任务监控
+func (e *RecordEngine) GetStatus() map[string]interface{} {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	activeTasks := 0
+	var camIDs []uint
+	for id, task := range e.tasks {
+		if task.isRunning {
+			activeTasks++
+			camIDs = append(camIDs, id)
+		}
+	}
+
+	return map[string]interface{}{
+		"engine_running":     e.globalEnabled,
+		"active_tasks_count": activeTasks,
+		"active_cameras":     camIDs,
+	}
+}
+

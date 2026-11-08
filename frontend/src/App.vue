@@ -111,10 +111,10 @@
             </el-menu-item>
           </el-menu-item-group>
 
-          <el-menu-item-group title="系统设置">
+          <el-menu-item-group title="系统管理">
             <el-menu-item index="/settings">
-              <el-icon><Grid /></el-icon>
-              <span>监控画面布局管理</span>
+              <el-icon><Setting /></el-icon>
+              <span>系统设置</span>
             </el-menu-item>
           </el-menu-item-group>
         </el-menu>
@@ -147,6 +147,10 @@
       <router-link to="/storage" class="mobile-nav-item" :class="{ active: $route.path === '/storage' }">
         <el-icon :size="20"><Coin /></el-icon>
         <span>存储设置</span>
+      </router-link>
+      <router-link to="/settings" class="mobile-nav-item" :class="{ active: $route.path === '/settings' }">
+        <el-icon :size="20"><Setting /></el-icon>
+        <span>系统设置</span>
       </router-link>
     </nav>
   </el-container>
