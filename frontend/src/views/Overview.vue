@@ -215,14 +215,14 @@ onUnmounted(() => {
 
 .stat-title {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .stat-value {
   font-size: 26px;
   font-weight: bold;
   margin: 10px 0 6px 0;
-  color: #f1f5f9;
+  color: var(--text-main);
 }
 
 .text-red {
@@ -235,13 +235,13 @@ onUnmounted(() => {
 
 .stat-sub {
   font-size: 13px;
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: normal;
 }
 
 .stat-footer {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -272,7 +272,7 @@ onUnmounted(() => {
 }
 
 .quick-item {
-  background-color: #0f172a;
+  background-color: var(--card-inner-bg);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   overflow: hidden;
@@ -281,7 +281,8 @@ onUnmounted(() => {
 
 .quick-header {
   padding: 8px 12px;
-  background-color: #1e293b;
+  background-color: var(--panel-header);
+  color: var(--text-main);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -314,7 +315,7 @@ onUnmounted(() => {
   grid-column: span 2;
   text-align: center;
   padding: 40px 16px;
-  color: #64748b;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -328,18 +329,18 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   font-size: 13px;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-color);
   padding-bottom: 8px;
   gap: 8px;
 }
 
 .info-k {
-  color: #94a3b8;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .info-v {
-  color: #e2e8f0;
+  color: var(--text-main);
   font-weight: 500;
   text-align: right;
 }

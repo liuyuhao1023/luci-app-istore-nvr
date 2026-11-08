@@ -1141,7 +1141,7 @@ onBeforeUnmount(() => {
 .toolbar-title {
   font-size: 15px;
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--text-main);
 }
 
 .layout-badge {
@@ -1543,8 +1543,8 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  background: #0f172a;
-  border: 1px solid #334155;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
@@ -1552,7 +1552,7 @@ onBeforeUnmount(() => {
 
 .picker-item:hover:not(.disabled) {
   border-color: #3b82f6;
-  background: #1e293b;
+  background: var(--menu-hover-bg);
 }
 
 .picker-item.selected {
@@ -1563,7 +1563,7 @@ onBeforeUnmount(() => {
 .picker-item.disabled {
   opacity: 0.55;
   cursor: not-allowed;
-  background: #1e293b;
+  background: var(--menu-hover-bg);
 }
 
 .picker-item-left {
@@ -1589,12 +1589,12 @@ onBeforeUnmount(() => {
 .picker-cam-name {
   font-size: 14px;
   font-weight: 500;
-  color: #f1f5f9;
+  color: var(--text-main);
 }
 
 .picker-cam-desc {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   margin-top: 2px;
 }
 

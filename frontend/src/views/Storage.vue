@@ -400,7 +400,7 @@ onMounted(() => {
 }
 
 .path-info .label {
-  color: #94a3b8;
+  color: var(--text-muted);
   width: 70px;
   flex-shrink: 0;
 }
@@ -412,17 +412,17 @@ onMounted(() => {
 }
 
 .usage-section {
-  background-color: #0f172a;
+  background-color: var(--card-inner-bg);
   padding: 10px;
   border-radius: 6px;
-  border: 1px solid #1e293b;
+  border: 1px solid var(--border-color);
 }
 
 .usage-label {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--text-main);
   margin-bottom: 6px;
   gap: 8px;
 }
@@ -433,13 +433,13 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 12px;
-  color: #94a3b8;
-  border-top: 1px solid #1e293b;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-color);
   padding-top: 8px;
 }
 
 .meta-v {
-  color: #f1f5f9;
+  color: var(--text-main);
   font-weight: 500;
 }
 
@@ -452,7 +452,7 @@ onMounted(() => {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  border-top: 1px solid #1e293b;
+  border-top: 1px solid var(--border-color);
   margin-top: 12px;
   padding-top: 10px;
 }

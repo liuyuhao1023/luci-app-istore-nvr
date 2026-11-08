@@ -639,13 +639,13 @@ onMounted(() => {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-main);
 }
 
 .settings-subtitle {
   margin: 4px 0 0 0;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .header-actions {
@@ -673,13 +673,13 @@ onMounted(() => {
   gap: 8px;
   font-size: 15px;
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--text-main);
 }
 
 .card-desc {
   margin: 6px 0 16px 0;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .card-header-flex {
@@ -704,10 +704,10 @@ onMounted(() => {
 
 .layout-option-card {
   position: relative;
-  border: 2px solid #334155;
+  border: 2px solid var(--border-color);
   border-radius: 8px;
   padding: 14px;
-  background: #0f172a;
+  background: var(--card-inner-bg);
   cursor: pointer;
   transition: all 0.2s ease;
   display: flex;
@@ -718,7 +718,7 @@ onMounted(() => {
 
 .layout-option-card:hover {
   border-color: #3b82f6;
-  background: #1e293b;
+  background: var(--menu-hover-bg);
 }
 
 .layout-option-card.active {
@@ -730,7 +730,7 @@ onMounted(() => {
 .layout-icon-grid {
   width: 64px;
   height: 64px;
-  background: #1e293b;
+  background: var(--panel-header);
   border-radius: 4px;
   padding: 4px;
   display: grid;
@@ -776,7 +776,7 @@ onMounted(() => {
 }
 
 .mini-cell {
-  background: #475569;
+  background: var(--card-inner-border);
   border-radius: 2px;
 }
 
@@ -794,12 +794,12 @@ onMounted(() => {
 .layout-name {
   font-size: 14px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-main);
 }
 
 .layout-badge {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .active-badge {
@@ -823,9 +823,9 @@ onMounted(() => {
 }
 
 .slot-card {
-  border: 1px solid #334155;
+  border: 1px solid var(--border-color);
   border-radius: 8px;
-  background: #0f172a;
+  background: var(--card-inner-bg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -878,9 +878,9 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #1e293b;
+  background: var(--panel-header);
   padding: 8px 12px;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .slot-index-tag {
@@ -907,8 +907,8 @@ onMounted(() => {
   justify-content: center;
   cursor: pointer;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px dashed #334155;
+  background: var(--panel-header);
+  border: 1px dashed var(--border-color);
   margin: 12px;
   border-radius: 6px;
   transition: all 0.2s;
@@ -923,7 +923,7 @@ onMounted(() => {
   width: 50px;
   height: 50px;
   border-radius: 50%;
-  background: #1e293b;
+  background: var(--card-inner-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -931,7 +931,7 @@ onMounted(() => {
 
 .empty-label {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .bound-body {
@@ -968,7 +968,7 @@ onMounted(() => {
 .cam-name {
   font-size: 14px;
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -983,14 +983,14 @@ onMounted(() => {
 .cam-ip {
   font-family: monospace;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .cam-meta-row {
   display: flex;
   gap: 12px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .slot-card-footer {
@@ -1020,8 +1020,8 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  background: #0f172a;
-  border: 1px solid #334155;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
@@ -1029,7 +1029,7 @@ onMounted(() => {
 
 .picker-item:hover:not(.disabled) {
   border-color: #3b82f6;
-  background: #1e293b;
+  background: var(--menu-hover-bg);
 }
 
 .picker-item.selected {
@@ -1040,7 +1040,7 @@ onMounted(() => {
 .picker-item.disabled {
   opacity: 0.55;
   cursor: not-allowed;
-  background: #1e293b;
+  background: var(--menu-hover-bg);
 }
 
 .picker-item-left {
@@ -1066,12 +1066,12 @@ onMounted(() => {
 .picker-cam-name {
   font-size: 14px;
   font-weight: 500;
-  color: #f1f5f9;
+  color: var(--text-main);
 }
 
 .picker-cam-desc {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   margin-top: 2px;
 }
 

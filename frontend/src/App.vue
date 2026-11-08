@@ -11,13 +11,13 @@
       <div class="header-right">
         <!-- 全局录像总开关 (第7.1节需求) -->
         <div class="global-record-control">
-          <span class="switch-label">全局录像总开关：</span>
+          <span class="switch-label">全局录像：</span>
           <el-switch
             v-model="globalRecord"
             active-color="#ef4444"
             inactive-color="#475569"
-            active-text="录像开"
-            inactive-text="录像关"
+            active-text="开"
+            inactive-text="关"
             inline-prompt
             :loading="recordSwitchLoading"
             @change="handleGlobalRecordToggle"
@@ -28,13 +28,27 @@
         <div class="status-summary">
           <span class="rec-badge" v-if="globalRecord">
             <span class="rec-dot"></span>
-            <span class="rec-text-full">REC 录像服务正常</span>
+            <span class="rec-text-full">REC 录像正常</span>
             <span class="rec-text-short">REC</span>
           </span>
           <el-tag v-else type="warning" size="small">
-            <span class="rec-text-full">录像已全局暂停</span>
+            <span class="rec-text-full">录像已暂停</span>
             <span class="rec-text-short">暂停</span>
           </el-tag>
+        </div>
+
+        <el-divider direction="vertical" class="header-divider" />
+        <!-- 深色/浅色背景切换模块 -->
+        <div class="theme-toggle-control">
+          <el-tooltip :content="isDark ? '当前为深色模式，点击切换为浅色' : '当前为浅色模式，点击切换为深色'" placement="bottom">
+            <button class="theme-btn" type="button" @click="toggleTheme" :title="isDark ? '切换到浅色模式' : '切换到深色模式'">
+              <el-icon :size="16" class="theme-icon">
+                <Sunny v-if="isDark" />
+                <Moon v-else />
+              </el-icon>
+              <span class="theme-btn-text">{{ isDark ? '深色' : '浅色' }}</span>
+            </button>
+          </el-tooltip>
         </div>
       </div>
     </el-header>
@@ -121,6 +135,39 @@ import api from './api'
 const globalRecord = ref(true)
 const recordSwitchLoading = ref(false)
 const hostNode = ref(window.location.hostname || '软路由')
+const isDark = ref(true)
+
+const syncTheme = () => {
+  try {
+    const saved = localStorage.getItem('nvr-theme')
+    if (saved === 'light') {
+      isDark.value = false
+      document.documentElement.classList.remove('dark')
+      document.documentElement.classList.add('light')
+    } else {
+      isDark.value = true
+      document.documentElement.classList.add('dark')
+      document.documentElement.classList.remove('light')
+    }
+  } catch (e) {
+    console.error('读取主题设置失败', e)
+  }
+}
+
+const toggleTheme = () => {
+  isDark.value = !isDark.value
+  if (isDark.value) {
+    document.documentElement.classList.add('dark')
+    document.documentElement.classList.remove('light')
+    localStorage.setItem('nvr-theme', 'dark')
+    ElMessage.success('已切换为深色监控模式')
+  } else {
+    document.documentElement.classList.remove('dark')
+    document.documentElement.classList.add('light')
+    localStorage.setItem('nvr-theme', 'light')
+    ElMessage.success('已切换为浅色办公模式')
+  }
+}
 
 const loadGlobalSwitch = async () => {
   try {
@@ -160,6 +207,7 @@ const handleGlobalRecordToggle = (val: boolean) => {
 }
 
 onMounted(() => {
+  syncTheme()
   loadGlobalSwitch()
 })
 </script>
@@ -178,7 +226,9 @@ onMounted(() => {
   align-items: center;
   padding: 0 20px;
   background-color: var(--panel-bg);
+  border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 .header-left {
@@ -192,38 +242,71 @@ onMounted(() => {
   font-size: 16px;
   font-weight: bold;
   letter-spacing: 0.5px;
-  color: #f8fafc;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 0.25s ease;
 }
 
 .node-badge {
-  background-color: #1e293b;
-  border-color: #334155;
-  color: #94a3b8;
+  background-color: var(--card-inner-bg);
+  border-color: var(--border-color);
+  color: var(--text-muted);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
 .global-record-control {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .switch-label {
   font-size: 13px;
-  color: #cbd5e1;
+  color: var(--text-main);
+  transition: color 0.25s ease;
 }
 
 .rec-text-short {
   display: none;
+}
+
+.theme-toggle-control {
+  display: flex;
+  align-items: center;
+}
+
+.theme-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.theme-btn:hover {
+  border-color: #3b82f6;
+  color: #3b82f6;
+  background: var(--menu-hover-bg);
+}
+
+.theme-icon {
+  font-size: 15px;
 }
 
 .body-container {
@@ -232,15 +315,17 @@ onMounted(() => {
 }
 
 .side-nav {
-  background-color: #111827;
+  background-color: var(--aside-bg);
   border-right: 1px solid var(--border-color);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 .main-content {
   padding: 18px;
-  background-color: #0b0f17;
+  background-color: var(--main-bg);
   overflow-y: auto;
   height: calc(100vh - 56px);
+  transition: background-color 0.25s ease;
 }
 
 /* 移动端底部导航默认隐藏 */
@@ -261,8 +346,13 @@ onMounted(() => {
   .node-badge,
   .switch-label,
   .header-divider,
-  .rec-text-full {
+  .rec-text-full,
+  .theme-btn-text {
     display: none !important;
+  }
+
+  .theme-btn {
+    padding: 5px 6px;
   }
 
   .rec-text-short {
@@ -289,13 +379,13 @@ onMounted(() => {
     left: 0;
     right: 0;
     height: 58px;
-    background-color: #111827;
+    background-color: var(--panel-bg);
     border-top: 1px solid var(--border-color);
     z-index: 1000;
     justify-content: space-around;
     align-items: center;
     padding-bottom: env(safe-area-inset-bottom, 0px);
-    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.15);
   }
 
   .mobile-nav-item {
@@ -305,7 +395,7 @@ onMounted(() => {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    color: #94a3b8;
+    color: var(--text-muted);
     text-decoration: none;
     font-size: 11px;
     height: 100%;
@@ -318,4 +408,3 @@ onMounted(() => {
   }
 }
 </style>
-

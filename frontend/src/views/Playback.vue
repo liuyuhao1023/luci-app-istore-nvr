@@ -203,7 +203,7 @@ onMounted(() => {
 
 .filter-label {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-muted);
   margin-right: 8px;
   white-space: nowrap;
 }
@@ -272,17 +272,17 @@ onMounted(() => {
 
 .timeline-bar {
   margin-top: 14px;
-  background-color: #0f172a;
+  background-color: var(--card-inner-bg);
   padding: 10px;
   border-radius: 4px;
-  border: 1px solid #1e293b;
+  border: 1px solid var(--border-color);
 }
 
 .timeline-header {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-muted);
   margin-bottom: 8px;
   gap: 8px;
 }
@@ -295,7 +295,7 @@ onMounted(() => {
 
 .timeline-track {
   height: 24px;
-  background-color: #1e293b;
+  background-color: var(--panel-header);
   border-radius: 4px;
   display: flex;
   align-items: center;
@@ -333,8 +333,8 @@ onMounted(() => {
 }
 
 .rec-item {
-  background-color: #0f172a;
-  border: 1px solid #1e293b;
+  background-color: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 8px 12px;
   cursor: pointer;
@@ -342,7 +342,7 @@ onMounted(() => {
 }
 
 .rec-item:hover, .rec-item.selected {
-  background-color: #1e293b;
+  background-color: var(--menu-hover-bg);
   border-color: #3b82f6;
 }
 
@@ -351,7 +351,7 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   font-size: 12px;
-  color: #e2e8f0;
+  color: var(--text-main);
 }
 
 .rec-item-footer {
@@ -360,13 +360,13 @@ onMounted(() => {
   align-items: center;
   margin-top: 6px;
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .empty-records {
   text-align: center;
   padding: 60px 0;
-  color: #475569;
+  color: var(--text-muted);
   font-size: 13px;
 }
 

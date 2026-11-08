@@ -1488,12 +1488,12 @@ onBeforeUnmount(() => {
 
 .cam-name {
   font-weight: 500;
-  color: #f1f5f9;
+  color: var(--text-main);
 }
 
 .cam-sub {
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .cam-ip {
@@ -1503,7 +1503,7 @@ onBeforeUnmount(() => {
 
 .iface-tag, .subnet-tag {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .codec-tag {
@@ -1525,7 +1525,7 @@ onBeforeUnmount(() => {
 }
 
 .text-gray {
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -1535,8 +1535,8 @@ onBeforeUnmount(() => {
 }
 
 .batch-auth-panel {
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid #334155;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 10px 14px;
   display: flex;
@@ -1554,12 +1554,12 @@ onBeforeUnmount(() => {
 .control-label {
   font-size: 13px;
   font-weight: 500;
-  color: #cbd5e1;
+  color: var(--text-main);
 }
 
 .control-sublabel {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .http-port-tag {
@@ -1574,14 +1574,14 @@ onBeforeUnmount(() => {
 
 .auth-tip {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   line-height: 1.4;
 }
 
 /* 真实参数面板样式 */
 .real-params-box {
-  background: #111827;
-  border: 1px solid #1f293d;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 16px;
@@ -1601,7 +1601,7 @@ onBeforeUnmount(() => {
   align-items: center;
   font-size: 13px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-main);
   flex-wrap: wrap;
   gap: 4px;
 }
@@ -1649,14 +1649,14 @@ onBeforeUnmount(() => {
 }
 
 .params-table :deep(.el-descriptions__label) {
-  background: #162030 !important;
-  color: #94a3b8 !important;
+  background: var(--panel-header) !important;
+  color: var(--text-muted) !important;
   font-weight: 500;
 }
 
 .params-table :deep(.el-descriptions__content) {
-  background: #0f1622 !important;
-  color: #e2e8f0 !important;
+  background: var(--card-inner-bg) !important;
+  color: var(--text-main) !important;
 }
 
 .param-val.highlight {
@@ -1667,10 +1667,10 @@ onBeforeUnmount(() => {
 .serial-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
-  background: #1e293b;
+  background: var(--panel-header);
   padding: 2px 6px;
   border-radius: 4px;
-  color: #f1f5f9;
+  color: var(--text-main);
   word-break: break-all;
 }
 
@@ -1684,12 +1684,12 @@ onBeforeUnmount(() => {
 
 .res-text {
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--text-main);
 }
 
 .fps-text {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .offline-reason-text {
