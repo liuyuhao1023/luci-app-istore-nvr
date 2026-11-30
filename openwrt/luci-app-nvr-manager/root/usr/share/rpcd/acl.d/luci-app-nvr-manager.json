@@ -2,13 +2,13 @@
   "luci-app-nvr-manager": {
     "description": "Grant access to NVR Camera Manager configuration and service",
     "read": {
+      "uci": [ "nvr-manager" ]
+    },
+    "write": {
       "uci": [ "nvr-manager" ],
       "file": {
         "/etc/init.d/nvr-manager": [ "exec" ]
       }
-    },
-    "write": {
-      "uci": [ "nvr-manager" ]
     }
   }
 }

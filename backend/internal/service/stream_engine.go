@@ -196,8 +196,13 @@ paths:
 	// 若存在旧 pid，安全清理该进程，严禁使用 killall 影响容器
 	if pidBytes, err := os.ReadFile("/var/run/mediamtx.pid"); err == nil {
 		if oldPid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes))); err == nil && oldPid > 0 {
-			if proc, err := os.FindProcess(oldPid); err == nil {
-				_ = proc.Kill()
+			// 校验进程名称是否为 mediamtx，防止 PID 复用导致误杀宿主/容器内其他进程
+			if commBytes, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", oldPid)); err == nil {
+				if strings.Contains(strings.TrimSpace(string(commBytes)), "mediamtx") {
+					if proc, err := os.FindProcess(oldPid); err == nil {
+						_ = proc.Kill()
+					}
+				}
 			}
 		}
 		_ = os.Remove("/var/run/mediamtx.pid")

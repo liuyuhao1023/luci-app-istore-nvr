@@ -4,7 +4,7 @@ set -e
 # iStore NVR 标准 IPK 独立打包脚本 (遵循 iStoreOS 官方规范)
 PKG_NAME="luci-app-nvr-manager"
 PKG_VERSION="1.0.1-1"
-PKG_ARCH="all"
+PKG_ARCH="${1:-${PKG_ARCH:-x86_64}}"
 BUILD_DIR="/tmp/ipk_build"
 OUTPUT_DIR="$(pwd)/bin"
 

@@ -16,6 +16,7 @@ META_LUCI_ENTRY:=/cgi-bin/luci/admin/services/nvr-manager
 META_WEBSITE:=https://github.com/liuyuhao1023/luci-app-istore-nvr
 META_AUTOCONF:=path enable
 META_UCI:=nvr-manager
+META_ARCH:=x86_64
 
 include ../../meta.mk
 
